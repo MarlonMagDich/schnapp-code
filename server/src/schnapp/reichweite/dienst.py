@@ -145,7 +145,7 @@ def _eintraege(inhalt: bytes) -> Iterator[dict[str, Any]]:
         raise ValueError("unexpected answer")
     stelle = anfang.end()
     if text.startswith("]", stelle):
-        return
+        return _ganz(text, anfang.end(), stelle)
     while True:
         eintrag, stelle = lies(text, stelle)
         yield eintrag
@@ -153,5 +153,11 @@ def _eintraege(inhalt: bytes) -> Iterator[dict[str, Any]]:
         if weiter is None:
             raise ValueError("unexpected answer")
         if weiter[1] == "]":
-            return
+            return _ganz(text, anfang.end(), weiter.start(1))
         stelle = weiter.end()
+
+
+def _ganz(text: str, anfang: int, ende: int) -> None:
+    """What is around the list has to be a complete answer: a connection may break right after the list."""
+    if not isinstance(json.loads(text[:anfang] + text[ende:]), dict):
+        raise ValueError("unexpected answer")

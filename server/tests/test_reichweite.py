@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import math
 import random
 from datetime import UTC, datetime, timedelta
@@ -20,9 +21,10 @@ from test_geo import ort, ziel
 from schnapp.geo.kugel import entfernung_m
 from schnapp.reichweite import dienst, runden
 from schnapp.reichweite.dienst import KeinFahrplan, Motis, modi
-from schnapp.reichweite.erreichbar import FUSS_M_MIN, HALT_M, Erreichbar
+from schnapp.reichweite.erreichbar import FUSS_M_MIN, HALT_M, RAD_M_MIN, Erreichbar
 from schnapp.spiel import fragen
 from schnapp.spiel.fehler import Abgelehnt
+from schnapp.spiel.kern import Abfrage
 
 regel = pytest.mark.regel
 DATEN = Path(__file__).with_name("daten")
@@ -89,6 +91,10 @@ async def test_only_place_time_and_transport_leave_the_server():
         httpx.Response(200, content=AUSSERHALB),  # negative times outside the timetable
         httpx.Response(200, content=b"<html>"),
         httpx.Response(200, content=STADT[:3000]),
+        # Cut off right after the list, with and without stops
+        httpx.Response(200, content=b'{"all":[{"place":{"lat":51,"lon":12},"duration":1,"k":1}]'),
+        httpx.Response(200, content=b'{"all":[]'),
+        httpx.Response(200, content=b'{"all":[],"one":{"name":"A'),
         httpx.Response(200, content=b'{"all":[{"place":{"lat":51}}]}'),
         httpx.Response(200, content=b'{"all":[{"place":{"lat":510,"lon":12},"duration":1,"k":1}]}'),
         httpx.Response(200, content=b'{"all":[{"place":{"lat":51,"lon":12},"duration":90,"k":1}]}'),
@@ -339,11 +345,16 @@ def test_question():
 
 
 @regel("S-115")
-def test_every_team_asks_for_itself_in_versus():
+def test_once_per_round_for_all_teams_in_versus():
     p = mit_fahrplan(partie(modus="versus"))
-    frage(p, "reichweite", MITTE)
     assert variante(p, "c", "reichweite")["grund"] is None
-    assert frage(p, "reichweite", MITTE, "c1") == "gezeigt"
+    frage(p, "reichweite", MITTE)
+    vorher = p.arten()
+    for team in "bc":
+        assert variante(p, team, "reichweite")["grund"] == "schon_gefragt"
+        with abgelehnt("schon_gefragt"):
+            frage(p, "reichweite", MITTE, f"{team}1")
+    assert p.arten() == vorher and vorher.count("frage_gestellt") == 1  # so no second 4 / 2 for the hiders
 
 
 @regel("S-115", "S-118", "S-119")
@@ -413,8 +424,8 @@ class Dienste:
         return httpx.Response(503)
 
 
-async def im_spiel(app, database, firebase, monkeypatch, **werte):  # noqa: F811
-    """Two teams, the search has begun; returns the phone of the seekers and a client."""
+async def im_spiel(app, database, firebase, monkeypatch, versteck=MITTE, sucher=MITTE, **werte):  # noqa: F811
+    """Two teams, started at MITTE, the search has begun; returns the phone of the seekers and a client."""
     ablage = app.state.ablage
     for uid in ("u1", "u2"):
         firebase.users[uid] = {"localId": uid, "validSince": "0"}
@@ -432,10 +443,10 @@ async def im_spiel(app, database, firebase, monkeypatch, **werte):  # noqa: F811
     for wer, team, farbe in zip((a, b), teams, ("rot", "blau"), strict=True):
         await tue("team_anlegen", wer, team=team, name=farbe, farbe=farbe, symbol="stern")
     await tue("spiel_starten", a, MITTE, reihenfolge=teams)
-    await tue("hier_verstecken", a, MITTE)
+    await tue("hier_verstecken", a, versteck)
     uhr[0] += timedelta(minutes=59)
-    await tue("standort", a, MITTE)
-    await tue("standort", b, MITTE)
+    await tue("standort", a, versteck)
+    await tue("standort", b, sucher)
     uhr[0] += timedelta(minutes=1)
     await ablage.fortschreiben(spiel)
     return spiel, a, b, tue
@@ -454,7 +465,7 @@ def runden_aktion(art, zeit, wer, wo, daten):
 
 
 @regel("S-118", "S-119")
-async def test_from_the_phone_to_the_service(settings, firebase, database, monkeypatch):  # noqa: F811
+async def test_from_the_phone_to_the_service(settings, firebase, database, monkeypatch, caplog):  # noqa: F811
     monkeypatch.setattr(runden, "NOCHMAL_NACH", 0)
     dienste = Dienste(firebase)
     async with server(settings, dienste) as app:
@@ -475,9 +486,13 @@ async def test_from_the_phone_to_the_service(settings, firebase, database, monke
             # Down, slow or refusing: free, and possible later
             gut, dienste.antwort = dienste.antwort, lambda r: httpx.Response(503)
             assert await bereit() == "fahrplan_fehlt"
+            # Cut off right after the list of stops
+            dienste.antwort = lambda r: httpx.Response(200, content=dienste.rundherum(20)[:-1])
+            assert await bereit() == "fahrplan_fehlt"
+            assert (await stellen())["fehler"] == "fahrplan_fehlt" and "frage_gestellt" not in handy.arten()
             dienste.antwort = gut
             assert [await bereit(), await bereit()] == [200, 200]
-            assert len(dienste.gefragt) == 2  # the second time from the memory
+            assert len(dienste.gefragt) == 3  # the second time from the memory
             werte = dienste.gefragt[-1].url.params
             assert werte["one"] == "47.660,9.170" and werte["maxTravelTime"] == "79"
             assert "+https://schnapp.marlonmagdich.de" in dienste.gefragt[-1].headers["user-agent"]
@@ -504,6 +519,10 @@ async def test_from_the_phone_to_the_service(settings, firebase, database, monke
                 cursor = await conn.execute("SELECT payload::text, location::text FROM events")
                 assert not any("duration" in str(z) or "Süd" in str(z) for z in await cursor.fetchall())
             await handy.trennen()
+    # What the service writes to the journal: the failures, but neither places nor timetables
+    zeilen = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert any(z.startswith("timetables: ") for z in zeilen)
+    assert not any(x in z for z in zeilen for x in ("47.6", "9.17", "duration", "Süd", "one="))
 
 
 @regel("S-118", "S-119")
@@ -546,6 +565,29 @@ def ueberall():
     ).encode()
 
 
+async def test_the_service_learns_neither_the_centre_nor_a_player(settings, firebase, database, monkeypatch):  # noqa: F811
+    """Start, centre and seekers are at places that stay different when rounded as for the service."""
+    versteck, sucher = bei(1, 1500), bei(3, 1200)
+    rund = lambda o: (f"{o['lat']:.3f}", f"{o['lon']:.3f}")  # noqa: E731
+    for i in (0, 1):
+        assert len({rund(o)[i] for o in (MITTE, versteck, sucher)}) == 3
+    dienste = Dienste(firebase)
+    dienste.antwort = lambda r: httpx.Response(200, content=dienste.rundherum(1500))
+    async with server(settings, dienste) as app:
+        spiel, a, b, _ = await im_spiel(
+            app, database, firebase, monkeypatch, versteck=versteck, sucher=sucher
+        )
+        s = await app.state.ablage.ansehen(spiel, lambda s: s)
+        assert rund(s.z.runde.mitte) == rund(versteck)
+        await app.state.reichweiten.bereitstellen(spiel, b)
+        [r] = dienste.gefragt
+        assert r.url.params["one"] == ",".join(rund(MITTE)) and not r.content
+        alles = f"{r.url} {r.headers}"
+        teams = [str(t) for t in s.z.teams]
+        for geheim in (*rund(versteck), *rund(sucher), str(spiel), a, b, "u1", "u2", *teams):
+            assert geheim not in alles
+
+
 @regel("S-117")
 async def test_without_public_transport_nobody_is_asked(settings, firebase, database, monkeypatch):  # noqa: F811
     dienste = Dienste(firebase)
@@ -555,3 +597,15 @@ async def test_without_public_transport_nobody_is_asked(settings, firebase, data
         assert not dienste.gefragt
         [r] = app.state.reichweiten.laufend.values()
         assert r.ergebnis.radien.tolist() == [60 * FUSS_M_MIN + HALT_M]
+
+
+@regel("S-117")
+@pytest.mark.parametrize(("mittel", "m_min"), [([], FUSS_M_MIN), (["rad"], RAD_M_MIN)])
+async def test_only_by_bicycle(mittel, m_min):
+    """Without a service, but as far as a bicycle goes: a centre reached that way is possible."""
+    abfrage = Abfrage(
+        runde=1, start=MITTE, ab=AB, minuten=30, mittel=mittel, grenzen=None, ebenen=[], halte_nahe=None
+    )
+    e = await runden.Runden(None, None)._rechnen(abfrage)
+    assert e.radien.tolist() == [30 * m_min + HALT_M]
+    assert e.enthaelt(bei(1, 9000)) == (mittel == ["rad"])

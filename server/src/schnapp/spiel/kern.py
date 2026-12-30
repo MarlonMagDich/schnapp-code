@@ -818,7 +818,7 @@ class Spiel:
         frage, parameter = fragen.frage(a.daten["art"]), dict(a.daten.get("parameter") or {})
         frage.pruefen(lage, parameter)
         faktor = self.faktor(team, frage.art, parameter)
-        if frage.einmal and faktor > 1:
+        if self._verbraucht(frage):
             raise Abgelehnt("schon_gefragt")
         ort = frage.vorbereiten(lage, parameter, a.ort)
         if r.mitte is None:  # somebody who left the game deleted the own places
@@ -887,12 +887,22 @@ class Spiel:
 
     def faktor(self, team: str, art: str, parameter: dict[str, Any]) -> int:
         """1, 2, 3 …: how often the same question counts already for those who share its answer (S-103)."""
-        r = self.z.runde
-        gestellt = [(t, f.art, f.daten) for t, f in r.fragen.items()]
-        gestellt += [(x.team, x.art, x.daten) for x in r.antworten if x.gueltig and x.antwort is not None]
+        gestellt = self._gestellt()
         return 1 + sum(
             a == art and d.get("parameter") == parameter and self.modus.sieht_antwort(self.z, team, t)
             for t, a, d in gestellt
+        )
+
+    def _gestellt(self) -> list[tuple[str, str, dict[str, Any]]]:
+        """Team, kind and data of every question of this round that is open or was answered."""
+        r = self.z.runde
+        offen = [(t, f.art, f.daten) for t, f in r.fragen.items()]
+        return offen + [(x.team, x.art, x.daten) for x in r.antworten if x.gueltig and x.antwort is not None]
+
+    def _verbraucht(self, frage: fragen.Frage) -> bool:
+        """Only once per round, whichever team asked, also where teams do not share answers (S-115)."""
+        return (
+            frage.einmal and self.z.runde is not None and any(a == frage.art for _, a, _ in self._gestellt())
         )
 
     def fragenkatalog(self, team: str | None) -> list[dict[str, Any]]:
@@ -914,7 +924,7 @@ class Spiel:
             for parameter, grund in frage.varianten(lage):
                 grund = allgemein or grund
                 faktor = self.faktor(team, frage.art, parameter) if r and team else 1
-                if frage.einmal and faktor > 1:
+                if self._verbraucht(frage):
                     grund, faktor = allgemein or "schon_gefragt", 1
                 varianten.append(
                     {
