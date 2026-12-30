@@ -34,14 +34,15 @@ class Erreichbar:
         halte: np.ndarray | None = None,
         grenzen: tuple[float, float, float, float] | None = None,
     ) -> Erreichbar:
-        """`zu_fuss_min`: time for the way without transport. `halte`: rows of longitude, latitude and minutes
-        that are left there. `grenzen`: of the game area; circles that do not touch it are left out."""
+        """`zu_fuss_min`: time for the way without transport, `m_min` its speed. `halte`: rows of longitude,
+        latitude and minutes that are left there, always on foot. `grenzen`: of the game area; circles that do
+        not touch it are left out."""
         radius = zu_fuss_min * m_min + (start.get("genauigkeit_m") or 0) + HALT_M
         punkte, radien = np.array([[start["lon"], start["lat"]]]), np.array([float(radius)])
         if halte is not None and len(halte):
             halte = halte[halte[:, 2] >= 0]
             punkte = np.concatenate([punkte, halte[:, :2]])
-            radien = np.concatenate([radien, halte[:, 2] * m_min + HALT_M])
+            radien = np.concatenate([radien, halte[:, 2] * FUSS_M_MIN + HALT_M])
         if grenzen is not None:
             nah = _beruehrt(grenzen, punkte, radien)
             punkte, radien = punkte[nah], radien[nah]

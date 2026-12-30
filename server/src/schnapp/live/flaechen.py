@@ -172,6 +172,8 @@ async def flaechen(request: Request, konto: CurrentAccount, spiel: UUID) -> dict
         ebenen = s.gebiet.ebenen() if s.gebiet and r else []
         return (r and r.nr), ebenen, liste, s.z.regeln.zonenradius_m, orte
 
+    # Nobody from outside the game may set off a query to the timetables
+    await request.app.state.ablage.ansehen(spiel, lambda s: _team(s, str(konto.id)))
     await request.app.state.reichweiten.nachholen(spiel)
     nr, ebenen, liste, radius, orte = await request.app.state.ablage.ansehen(spiel, lesen)
     ergebnis = await request.app.state.flaechen.rechnen(spiel, ebenen, liste, radius)

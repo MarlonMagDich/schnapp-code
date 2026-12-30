@@ -85,6 +85,16 @@ def test_deploy_prunes_to_three_releases(server: Server) -> None:
     assert {"4" * 40, "5" * 40} <= left
 
 
+def test_deploy_removes_recorded_timetables(server: Server) -> None:
+    assert server.deploy(OLD).returncode == 0
+    ordner = [server.code / "server/tests/daten", server.releases / OLD / "server/tests/daten"]
+    for o in ordner:
+        o.mkdir(parents=True)
+        (o / "fahrplan_stadt.json").write_text("{}")
+    assert server.deploy(NEW).returncode == 0
+    assert not list(server.root.rglob("fahrplan_*")) and (server.releases / NEW / "server").is_dir()
+
+
 def test_deploy_reports_a_grep_error_while_pruning(server: Server) -> None:
     _script(server.root / "bin/grep", '[[ $1 != -vx ]] || exit 2\nexec /usr/bin/grep "$@"')
     result = server.deploy(NEW)

@@ -95,6 +95,15 @@ async def test_only_place_time_and_transport_leave_the_server():
         httpx.Response(200, content=b'{"all":[{"place":{"lat":51,"lon":12},"duration":1,"k":1}]'),
         httpx.Response(200, content=b'{"all":[]'),
         httpx.Response(200, content=b'{"all":[],"one":{"name":"A'),
+        # The list inside another field, alone and beside the real one
+        httpx.Response(200, content=b'{"x":{"all":[{"place":{"lat":51,"lon":12},"duration":1,"k":1}]}}'),
+        httpx.Response(200, content=b'{"x":[{"all":[{"place":{"lat":51,"lon":12},"duration":1,"k":1}]}]}'),
+        httpx.Response(200, content=b'{"x":{"all":[]}}'),
+        httpx.Response(
+            200, content=b'{"x":{"all":[{"place":{"lat":51,"lon":12},"duration":1,"k":1}]},"all":[]}'
+        ),
+        httpx.Response(200, content=b'[{"all":[]}]'),
+        httpx.Response(200, content=b'{"all":[],"all":[{"place":{"lat":51,"lon":12},"duration":1,"k":1}]}'),
         httpx.Response(200, content=b'{"all":[{"place":{"lat":51}}]}'),
         httpx.Response(200, content=b'{"all":[{"place":{"lat":510,"lon":12},"duration":1,"k":1}]}'),
         httpx.Response(200, content=b'{"all":[{"place":{"lat":51,"lon":12},"duration":90,"k":1}]}'),
@@ -427,14 +436,15 @@ class Dienste:
 async def im_spiel(app, database, firebase, monkeypatch, versteck=MITTE, sucher=MITTE, **werte):  # noqa: F811
     """Two teams, started at MITTE, the search has begun; returns the phone of the seekers and a client."""
     ablage = app.state.ablage
+    # Always in the morning: late in the evening a game of one day cannot start any more (S-70)
+    uhr = [ablage.uhr().replace(hour=8, minute=0)]
+    ablage.uhr = lambda: uhr[0]
     for uid in ("u1", "u2"):
         firebase.users[uid] = {"localId": uid, "validSince": "0"}
     a, b = (str(konto_anlegen(database, uid)) for uid in ("u1", "u2"))
     g = gebiet()
     area = {"form": json.loads(json.dumps(g_form(g))), "flaeche_m2": g.flaeche_m2}
     spiel = await ablage.anlegen(a, "klassisch", regeln("mittel", **NACHTS, **werte), area=area)
-    uhr = [ablage.uhr()]
-    ablage.uhr = lambda: uhr[0]
     tue = lambda art, wer, wo=None, **d: ablage.ausfuehren(  # noqa: E731
         spiel, runden_aktion(art, uhr[0], wer, wo, d)
     )
@@ -489,10 +499,13 @@ async def test_from_the_phone_to_the_service(settings, firebase, database, monke
             # Cut off right after the list of stops
             dienste.antwort = lambda r: httpx.Response(200, content=dienste.rundherum(20)[:-1])
             assert await bereit() == "fahrplan_fehlt"
+            # The list inside another field
+            dienste.antwort = lambda r: httpx.Response(200, content=b'{"x":%s}' % dienste.rundherum(20))
+            assert await bereit() == "fahrplan_fehlt"
             assert (await stellen())["fehler"] == "fahrplan_fehlt" and "frage_gestellt" not in handy.arten()
             dienste.antwort = gut
             assert [await bereit(), await bereit()] == [200, 200]
-            assert len(dienste.gefragt) == 3  # the second time from the memory
+            assert len(dienste.gefragt) == 4  # the second time from the memory
             werte = dienste.gefragt[-1].url.params
             assert werte["one"] == "47.660,9.170" and werte["maxTravelTime"] == "79"
             assert "+https://schnapp.marlonmagdich.de" in dienste.gefragt[-1].headers["user-agent"]
@@ -511,7 +524,15 @@ async def test_from_the_phone_to_the_service(settings, firebase, database, monke
             dienste.antwort = lambda r: httpx.Response(503)
             assert await dunkel() is None
             dienste.antwort = gut
-            assert await dunkel() == erste
+            # Somebody outside the game does not even set off the query
+            konto_anlegen(database, "u3")
+            firebase.users["u3"] = {"localId": "u3", "validSince": "0"}
+            vorher = len(dienste.gefragt)
+            fremd = await c.get(
+                f"/v1/spiele/{spiel}/ausgeschlossen", headers=bearer(firebase.token(sub="u3"))
+            )
+            assert fremd.json()["fehler"] == "nicht_dabei" and len(dienste.gefragt) == vorher
+            assert await dunkel() == erste and len(dienste.gefragt) == vorher + 1
             # Nothing outlives the round
             await tue("spiel_abbrechen", a)
             assert not app.state.reichweiten.laufend and not app.state.flaechen._gemerkt
@@ -609,3 +630,28 @@ async def test_only_by_bicycle(mittel, m_min):
     e = await runden.Runden(None, None)._rechnen(abfrage)
     assert e.radien.tolist() == [30 * m_min + HALT_M]
     assert e.enthaelt(bei(1, 9000)) == (mittel == ["rad"])
+
+
+@regel("S-117")
+async def test_bicycle_and_bus():
+    """By bicycle from the start point, on foot from every stop."""
+    halt = bei(0, 30_000)
+
+    class Bus:
+        async def fahrzeiten(self, start, ab, minuten, modi, *, rad):
+            assert rad and modi == ["BUS"]
+            return np.array([[halt["lon"], halt["lat"], minuten + 1 - 10, 1]])  # 10 minutes are left
+
+    abfrage = Abfrage(
+        runde=1,
+        start=MITTE,
+        ab=AB,
+        minuten=30,
+        mittel=["rad", "bus"],
+        grenzen=None,
+        ebenen=[],
+        halte_nahe=None,
+    )
+    e = await runden.Runden(None, Bus())._rechnen(abfrage)
+    assert sorted(e.radien.tolist()) == [10 * FUSS_M_MIN + HALT_M, 30 * RAD_M_MIN + HALT_M]
+    assert e.enthaelt(bei(1, 9000)) and e.enthaelt(bei(0, 31_100)) and not e.enthaelt(bei(0, 31_300))

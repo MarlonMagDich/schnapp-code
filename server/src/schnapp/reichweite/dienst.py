@@ -143,6 +143,9 @@ def _eintraege(inhalt: bytes) -> Iterator[dict[str, Any]]:
     anfang = _LISTE.search(text)
     if anfang is None:
         raise ValueError("unexpected answer")
+    # Only the list of the answer itself: one inside another field leaves brackets open here
+    if not isinstance(json.loads(text[: anfang.start()] + '"all":0}'), dict):
+        raise ValueError("unexpected answer")
     stelle = anfang.end()
     if text.startswith("]", stelle):
         return _ganz(text, anfang.end(), stelle)
@@ -159,5 +162,6 @@ def _eintraege(inhalt: bytes) -> Iterator[dict[str, Any]]:
 
 def _ganz(text: str, anfang: int, ende: int) -> None:
     """What is around the list has to be a complete answer: a connection may break right after the list."""
-    if not isinstance(json.loads(text[:anfang] + text[ende:]), dict):
+    huelle = json.loads(text[:anfang] + text[ende:])
+    if not isinstance(huelle, dict) or huelle.get("all") != []:  # a second list would be another answer
         raise ValueError("unexpected answer")
