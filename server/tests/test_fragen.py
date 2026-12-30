@@ -105,7 +105,8 @@ def test_answers_come_from_the_centre_not_from_the_hiders():
             {"nr": 0, "ort": "Links"},
         ),
     }
-    assert set(faelle) == {f.art for f in fragen.alle() if not f.foto}  # a new kind needs its case here
+    # A new kind needs its case here; „Reichweite“ has only one answer (`test_reichweite.py`)
+    assert set(faelle) == {f.art for f in fragen.alle() if not f.foto} - {"reichweite"}
     for art, (wo, parameter, erwartet) in faelle.items():
         p = partie(stellen=stellen)
         p.tue("versteck_wechseln", "a1", ort=versteck)
@@ -259,7 +260,7 @@ def test_cards_and_repeated_questions():
     assert karten == {
         **dict.fromkeys(("vergleich", "entfernung"), (3, 1)),
         **dict.fromkeys(("radar", "thermometer"), (2, 1)),
-        **{"foto": (1, 1), "tentakel": (4, 2)},
+        **{"foto": (1, 1), "tentakel": (4, 2), "reichweite": (4, 2)},
     }
     for faktor, wer in ((1, "b1"), (2, "c1"), (3, "b1")):  # Klassisch: both teams together, also open ones
         frage(p, "radar", MITTE, wer, radius_m=500)

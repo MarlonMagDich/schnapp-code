@@ -140,7 +140,10 @@ class Runde:
     mitte_gesetzt: bool = False  # stays true when the place has been deleted
     mitte: Ort | None = None
     mitte_statt_ort: bool = False  # „Hier verstecken“ ended the standstill for a missing location (S-96)
+    begonnen: datetime | None = None
     suche_ab: timedelta | None = None
+    suche_seit: datetime | None = None  # the same by the clock on the wall: trains run on in a pause
+    umgezogen: bool = False  # the zone has been changed during the search
     ausserhalb_seit: timedelta | None = None
     steht_seit: timedelta | None = None
     gestanden: timedelta = NULL
@@ -412,7 +415,7 @@ def _naechstes_team(z: Zustand, e: Ereignis) -> None:
 def _runde_begonnen(z: Zustand, e: Ereignis) -> None:
     jetzt = z.spielzeit()
     ende = jetzt + z.regeln.versteckzeit
-    z.runde = Runde(e.daten["nr"], e.team, z.regeln_version, jetzt, ende, startpunkt=e.ort)
+    z.runde = Runde(e.daten["nr"], e.team, z.regeln_version, jetzt, ende, startpunkt=e.ort, begonnen=z.zeit)
     z.naechstes_team = None
     z.phase = VERSTECKEN
     z.abschnitt_ab = z.zeit
@@ -482,7 +485,7 @@ def _mitte_gesetzt(z: Zustand, e: Ereignis) -> None:
 def _zone_gewechselt(z: Zustand, e: Ereignis) -> None:
     """What was answered or asked is about the old zone (S-113)."""
     _zone_betreten(z, e)
-    z.runde.mitte = e.ort
+    z.runde.mitte, z.runde.umgezogen = e.ort, True
     z.runde.in_zone.clear()
     z.runde.lagen.clear()
     z.runde.fragen.clear()
@@ -498,7 +501,7 @@ def _versteckzeit_verlaengert(z: Zustand, e: Ereignis) -> None:
 
 @_bei("suche_begonnen")
 def _suche_begonnen(z: Zustand, e: Ereignis) -> None:
-    z.runde.suche_ab = z.spielzeit()
+    z.runde.suche_ab, z.runde.suche_seit = z.spielzeit(), z.zeit
     z.phase = SUCHEN
 
 

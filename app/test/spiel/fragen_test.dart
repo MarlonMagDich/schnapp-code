@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:schnapp/app/merker.dart';
+import 'package:schnapp/gestaltung/auge.dart';
+import 'package:schnapp/gestaltung/bewegung.dart';
 import 'package:schnapp/gestaltung/signal.dart';
 import 'package:schnapp/karte/karten_ansicht.dart';
 import 'package:schnapp/karte/karten_inhalt.dart';
@@ -180,6 +183,112 @@ void main() {
     await tippe(tester, '500 m');
     expect(find.text('Für 500 m fehlen noch 200 m.'), findsOneWidget);
     await u.ende(tester);
+  });
+
+  group('Reichweite', () {
+    const weg = 'POST /v1/spiele/$spiel/reichweite';
+
+    testWidgets('timetables first, then the question, without a place', (
+      tester,
+    ) async {
+      final u = await sucher(tester);
+      final antwort = Completer<Object?>();
+      u.server.langsam[weg] = antwort;
+      await tippe(tester, 'Frage stellen');
+      u.geraet.ort = null;
+      await tippe(tester, 'Reichweite');
+      expect(find.textContaining('zieht 4 Karten und behält 2.'), findsOne);
+      expect(find.textContaining('nur einmal pro Runde'), findsOne);
+      expect(find.textContaining('https://transitous.org/sources/'), findsOne);
+      await tippe(tester, 'Reichweite fragen');
+      expect(find.text('Fahrpläne werden durchsucht'), findsOne);
+      expect(tester.widget<Auge>(find.byType(Auge)).art, AugenArt.suchen);
+      expect(u.aktionen.where((a) => a.$1 == 'frage_stellen'), isEmpty);
+      antwort.complete(<String, Object?>{'bereit': true});
+      await echt(tester);
+      expect(
+        u.aktionen.last,
+        paar('frage_stellen', {
+          'art': 'reichweite',
+          'parameter': <String, Object?>{},
+        }),
+      );
+      expect(u.spielserver.leitung.aktionen.last['ort'], isNull);
+      expect(find.byType(FragenSeite), findsNothing);
+      await u.ende(tester);
+    });
+
+    testWidgets('no timetables: the reason stands there, nothing is asked', (
+      tester,
+    ) async {
+      final u = await sucher(tester);
+      final antwort = Completer<Object?>();
+      u.server.langsam[weg] = antwort;
+      await tippe(tester, 'Frage stellen');
+      await tippe(tester, 'Reichweite');
+      await tippe(tester, 'Reichweite fragen');
+      u.katalog = katalog(
+        reichweite: ('fahrplan_unvollstaendig', 'Dafür fehlen Fahrpläne.'),
+      );
+      antwort.completeError(
+        const ServerFehler('fahrplan_unvollstaendig', 'Es fehlen Fahrpläne.'),
+      );
+      await echt(tester);
+      expect(find.text('Es fehlen Fahrpläne.'), findsOne);
+      expect(find.text('Dafür fehlen Fahrpläne.'), findsOne);
+      await tippe(tester, 'Reichweite fragen'); // now without effect
+      expect(u.server.anfragen.where((a) => a == weg), hasLength(1));
+      expect(u.aktionen.where((a) => a.$1 == 'frage_stellen'), isEmpty);
+      await u.ende(tester);
+    });
+
+    testWidgets('cancelled while loading: not asked any more', (tester) async {
+      final u = await sucher(tester);
+      final antwort = Completer<Object?>();
+      u.server.langsam[weg] = antwort;
+      await tippe(tester, 'Frage stellen');
+      await tippe(tester, 'Reichweite');
+      await tippe(tester, 'Reichweite fragen');
+      await tester.pump(Dauer.geduld);
+      await tippe(tester, 'Abbrechen');
+      expect(find.text('Fahrpläne werden durchsucht'), findsNothing);
+      antwort.complete(<String, Object?>{'bereit': true});
+      await echt(tester);
+      expect(u.aktionen.where((a) => a.$1 == 'frage_stellen'), isEmpty);
+      await u.ende(tester);
+    });
+
+    testWidgets('rings from the start point, then the area gets dark', (
+      tester,
+    ) async {
+      final u = await sucher(tester);
+      u.flaechen = flaechen([(1, flaeche(hier, 490), hier)], mitOrt: false);
+      u.spielserver.leitung.sage({
+        'art': 'sicht',
+        'voll': false,
+        'felder': runde(
+          mehr: {
+            'antworten': [antwort('reichweite', 'gezeigt')],
+          },
+        ),
+      });
+      await echt(tester);
+      expect(find.text('Auf der Karte'), findsOne);
+      expect(find.textContaining('nicht zu erreichen'), findsOne);
+      expect(inhalt(tester).skizze, isNotEmpty);
+      expect(inhalt(tester).dunkel.neu, isNotNull);
+      // The round ends in the middle of it: its page goes, the stage above runs on
+      await u.aendere(
+        tester,
+        runde()
+          ..['runde'] = null
+          ..['phase'] = 'ende',
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+      await u.ende(tester);
+    });
   });
 
   testWidgets('seekers wait with a clock, then words at once and the wave', (

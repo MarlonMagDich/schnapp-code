@@ -35,15 +35,21 @@ ECKEN_JE_ANTWORT, ECKEN_GESAMT, ECKEN_RAND = 4000, 12_000, 4000
 
 def ausgeschlossen(ebene: Ebene, lage: fragen.Lage, a: Antwort) -> BaseGeometry | None:
     """None: rules nothing out (photo, invalid, place deleted)."""
-    if not a.gueltig or a.antwort is None or a.ort is None:
+    frage = fragen.frage(a.art)
+    if not a.gueltig or a.antwort is None or (frage.mit_ort and a.ort is None):
         return None
-    return fragen.frage(a.art).ausgeschlossen(ebene, lage, a.daten["parameter"], a.ort, a.antwort)
+    return frage.ausgeschlossen(ebene, lage, a.daten["parameter"], a.ort, a.antwort)
 
 
 class Flaechen:
     def __init__(self) -> None:
         self._gemerkt: OrderedDict[tuple, Any] = OrderedDict()
         self._sperre = asyncio.Semaphore(1)  # thousands of places need memory
+
+    def vergessen(self, spiel_id: UUID) -> None:
+        """Nothing worked out from timetables outlives its round."""
+        for schluessel in [s for s in self._gemerkt if s[0] == spiel_id]:
+            del self._gemerkt[schluessel]
 
     async def rechnen(
         self,
@@ -60,6 +66,8 @@ class Flaechen:
         for kennung, a, lage in liste:
             # Other planes or other places after the map data were loaded; a deleted place changes the answer
             eigen = (spiel_id, *kennung.values(), *ebenen, a.gueltig, a.ort is None, a.start is None)
+            if not fragen.frage(a.art).mit_ort:
+                eigen += (lage.reichweite,)
             form, geojson, anteil = self._merken(eigen, lambda a=a, lage=lage: self._einzeln(ebenen, lage, a))
             antworten.append({**kennung, "flaeche": geojson, "anteil": anteil})
             if form is not None:
@@ -164,7 +172,10 @@ async def flaechen(request: Request, konto: CurrentAccount, spiel: UUID) -> dict
         ebenen = s.gebiet.ebenen() if s.gebiet and r else []
         return (r and r.nr), ebenen, liste, s.z.regeln.zonenradius_m, orte
 
+    await request.app.state.reichweiten.nachholen(spiel)
     nr, ebenen, liste, radius, orte = await request.app.state.ablage.ansehen(spiel, lesen)
     ergebnis = await request.app.state.flaechen.rechnen(spiel, ebenen, liste, radius)
+    if nr != await request.app.state.ablage.ansehen(spiel, lambda s: s.z.runde and s.z.runde.nr):
+        request.app.state.flaechen.vergessen(spiel)  # the round ended meanwhile
     antworten = [a | o for a, o in zip(ergebnis["antworten"], orte, strict=True)]
     return {"runde": nr, **ergebnis, "antworten": antworten}

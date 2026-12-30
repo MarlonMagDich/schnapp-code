@@ -49,6 +49,9 @@ from schnapp.meldung import JE_MINUTE as MELDUNGEN_JE_MINUTE
 from schnapp.meldung import router as report_router
 from schnapp.push import Push
 from schnapp.push import router as push_router
+from schnapp.reichweite.dienst import Motis
+from schnapp.reichweite.runden import Runden
+from schnapp.reichweite.wege import router as reach_router
 from schnapp.seiten import router as pages_router
 from schnapp.settings import Settings
 from schnapp.spiel.fehler import Abgelehnt
@@ -85,6 +88,14 @@ def create_app(
             app.state.pool = pool
             app.state.ablage = Ablage(pool, gebiet=Spielgebiet)
             app.state.flaechen = Flaechen()
+            # Transitous asks for name, version and a way of contact
+            kennung = f"{settings.user_agent.split('/')[0]}/{settings.version} (+{settings.public_url})"
+            app.state.reichweiten = Runden(
+                app.state.ablage,
+                settings.timetable_url and Motis(client, settings.timetable_url, kennung),
+            )
+            app.state.ablage.fahrplan = app.state.reichweiten.sicht
+            app.state.ablage.nach_runde += [app.state.reichweiten.vergessen, app.state.flaechen.vergessen]
             app.state.ortssuche = Ortssuche(client, settings.place_search_url, settings.user_agent)
             app.state.kartenstil = Kartenstil(
                 client, settings.map_tiles_url, settings.map_glyphs_url, settings.user_agent
@@ -150,6 +161,7 @@ def create_app(
     app.include_router(health_router)
     app.include_router(live_router)
     app.include_router(question_router)
+    app.include_router(reach_router)
     app.include_router(photo_router)
     app.include_router(push_router)
     app.include_router(account_router)

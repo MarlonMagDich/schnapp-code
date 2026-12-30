@@ -8,6 +8,7 @@ List<Object?> katalog({
   (String, String)? grund,
   bool thermometer = false,
   int radarFaktor = 1,
+  (String, String)? reichweite,
 }) {
   Map<String, Object?> v(
     Map<String, Object?> parameter,
@@ -72,6 +73,7 @@ List<Object?> katalog({
       ])
         v({'motiv': m}, 1, 1),
     ], const []),
+    frage('reichweite', [v({}, 4, 2, eigen: reichweite)], const []),
     // From a newer server
     frage('gedankenlesen', [v({}, 1, 1)]),
   ];
@@ -116,6 +118,7 @@ Map<String, Object?> flaechen(
   Map<String, Object?>? gesamt,
   double anteil = 0.4,
   Ort? start,
+  bool mitOrt = true,
 }) => {
   'runde': 1,
   'gesamt': gesamt ?? antworten.lastOrNull?.$2,
@@ -129,7 +132,7 @@ Map<String, Object?> flaechen(
         'nummer': nummer,
         'flaeche': form,
         'anteil': form == null ? 0 : anteil,
-        'ort': ort.alsJson,
+        'ort': mitOrt ? ort.alsJson : null,
         'start': start?.alsJson,
       },
   ],

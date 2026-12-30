@@ -34,11 +34,13 @@ class Settings:
         "https://overpass.private.coffee/api/interpreter",
         "https://ovp.dresel.systems/api{region}/interpreter",
     )
+    timetable_url: str | None = "https://api.transitous.org/api/v6/one-to-all"
     map_tiles_url: str = "https://tiles.openfreemap.org/planet"
     map_glyphs_url: str = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
     # Address in invitation links; old addresses keep working as long as they lead here
     public_url: str = "https://schnapp.marlonmagdich.de"
-    # How this server names itself there; Nominatim and OpenFreeMap demand it
+    # How this server names itself there, as Nominatim and OpenFreeMap demand; the timetable service gets
+    # version and `public_url` as well
     user_agent: str = "Schnapp-Spiel/1.0"
 
     @classmethod
@@ -104,6 +106,7 @@ class Settings:
             min_free_disk_mb=number("MIN_FREE_DISK_MB", cls.min_free_disk_mb),
             place_search_url=next(iter(addresses("PLACE_SEARCH_URL", (cls.place_search_url,))), None),
             overpass_urls=addresses("OVERPASS_URLS", cls.overpass_urls),
+            timetable_url=next(iter(addresses("TIMETABLE_URL", (cls.timetable_url,))), None),
             map_tiles_url=address("MAP_TILES_URL", cls.map_tiles_url),
             map_glyphs_url=address("MAP_GLYPHS_URL", cls.map_glyphs_url),
             public_url=address("PUBLIC_URL", cls.public_url),

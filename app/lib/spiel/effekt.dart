@@ -17,6 +17,7 @@ class AntwortEffekt {
     required this.vorher,
     required this._orte,
     required this._gebiet,
+    this._startpunkt,
   });
 
   /// More rings than this only confuse.
@@ -29,6 +30,9 @@ class AntwortEffekt {
   final GeoJson? vorher;
   final List<Spielort> _orte;
   final Grenzen _gebiet;
+
+  /// Of the round: „Reichweite“ is the same wherever it is asked.
+  final Ort? _startpunkt;
 
   static double _teil(double t, double von, double bis, [Curve? kurve]) =>
       (kurve ?? Kurve.kommen).transform(((t - von) / (bis - von)).clamp(0, 1));
@@ -70,7 +74,7 @@ class AntwortEffekt {
           o.name,
           hervor: o.ort == _ziel || o.name == _antwortOrt,
         ),
-    if (flaeche.ort case final ort?) KartenStelle(ort, '', hervor: true),
+    if (_mittelpunkt case final ort?) KartenStelle(ort, '', hervor: true),
   ];
 
   String? get _antwortOrt => switch (frage.antwort) {
@@ -79,7 +83,7 @@ class AntwortEffekt {
   };
 
   List<KartenForm> formen(double t) {
-    final ort = flaeche.ort;
+    final ort = _mittelpunkt;
     final kraft = _kraft(t);
     if (ort == null || kraft == 0) return const [];
     return switch (frage.art) {
@@ -88,6 +92,7 @@ class AntwortEffekt {
       FragenArt.vergleich => _vergleich(ort, t, kraft),
       FragenArt.entfernung => _entfernung(ort, t, kraft),
       FragenArt.tentakel => _tentakel(ort, t, kraft),
+      FragenArt.reichweite => _reichweite(ort, t, kraft),
       _ => const [],
     };
   }
@@ -102,6 +107,29 @@ class AntwortEffekt {
           kraft: kraft * (i == 0 ? 1 : (1 - w) * 0.8),
         ),
   ];
+
+  Ort? get _mittelpunkt =>
+      frage.art == FragenArt.reichweite ? _startpunkt : flaeche.ort;
+
+  /// Rings leave the start point one after the other, as far as the game area goes.
+  List<KartenForm> _reichweite(Ort start, double t, double kraft) {
+    final weit = max(
+      entfernung(
+            Ort(_gebiet.west, _gebiet.sued),
+            Ort(_gebiet.ost, _gebiet.nord),
+          ) /
+          2,
+      1,
+    );
+    return [
+      for (var i = 0; i < 4; i++)
+        if (_teil(t, i * 0.1, 0.45 + i * 0.1) case final w when w > 0)
+          KartenForm(
+            kreis(start, max(1, weit * w), ecken: 72),
+            kraft: kraft * (1 - w * 0.5),
+          ),
+    ];
+  }
 
   /// The way draws itself, then the line that divides the map.
   List<KartenForm> _thermometer(Ort ort, double t, double kraft) {

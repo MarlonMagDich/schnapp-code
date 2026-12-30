@@ -160,6 +160,16 @@ class Spielgebiet:
             entfernung_m(ort, {"lon": h["ort"][0], "lat": h["ort"][1]}) <= HALT_NAHE_M for h in self._halte
         )
 
+    def halt_im_umkreis(self, ort: Ort, radius_m: float) -> bool | None:
+        if self._halte is None or self._unerreichbar:
+            return None
+        return any(
+            entfernung_m(ort, {"lon": h["ort"][0], "lat": h["ort"][1]}) <= radius_m for h in self._halte
+        )
+
+    def grenzen(self) -> tuple[float, float, float, float]:
+        return flaeche.grenzen(self.form)
+
     def orte(self, art: str) -> Orte:
         return (self._orte or {}).get(art) or Orte()
 

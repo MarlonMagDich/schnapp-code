@@ -244,6 +244,11 @@ void reise(String rolle) {
             .evaluate()
             .isNotEmpty,
       );
+      await tippe(tester, 'Frage stellen');
+      await seite('Radar 100 m fragen');
+      await tippe(tester, 'Reichweite');
+      await tippe(tester, 'Reichweite fragen');
+      await seite('Auf der Karte');
     }
     geduld = const Duration(seconds: 90);
     melde('${rolle}_gefragt');
@@ -252,7 +257,9 @@ void reise(String rolle) {
     await warte('neue_fassung');
     await echt(tester);
     expect(find.text('Verstanden'), findsNothing);
+    melde('${rolle}_geprueft');
     if (host) {
+      await warte('gast_geprueft'); // once the game is over it does appear
       await tippe(tester, 'Spiel für alle beenden');
       await tippe(tester, 'Beenden');
     }

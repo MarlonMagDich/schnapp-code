@@ -12,15 +12,24 @@ from datetime import timedelta
 from pathlib import Path
 
 import httpx
+import numpy as np
 from livehilfe import server
 from test_api import firebase, settings  # noqa: F401  (fixtures)
 from test_spiele import KREIS, Leute, leute  # noqa: F401
 
 from schnapp import hinweis
+from schnapp.reichweite import runden
 
 FLUTTER = os.environ.get("SCHNAPP_FLUTTER", str(Path.home() / ".cache/flutter-3.47.5/flutter/bin"))
 APP = Path(__file__).parents[2] / "app"
 ROLLEN = ("host", "gast")
+
+
+class Fahrplan:
+    """One stop in the middle, ten minutes away."""
+
+    async def fahrzeiten(self, start, ab, minuten, modi, *, rad):
+        return np.array([[*KREIS["mitte"], 10, 1]])
 
 
 async def test_two_phones_from_the_invitation_to_the_start(
@@ -84,6 +93,9 @@ async def test_two_phones_from_the_invitation_to_the_start(
                 monkeypatch.setattr(
                     app.state.ablage, "uhr", lambda: uhr() + timedelta(minutes=29, seconds=40)
                 )
+                # Slow walkers, or the small area would be in reach everywhere
+                monkeypatch.setattr(runden, "FUSS_M_MIN", 30)
+                app.state.reichweiten.dienst = Fahrplan()
                 (tmp_path / "fragen").touch()
                 for rolle in ROLLEN:
                     await bis(f"{rolle}_gefragt")
@@ -93,7 +105,7 @@ async def test_two_phones_from_the_invitation_to_the_start(
                         "SELECT payload->'antwort' FROM events WHERE kind = 'antwort_gesendet'"
                     )
                 ]
-                assert antworten[0] == "nein" and "foto" in antworten[1]
+                assert antworten[0] == "nein" and "foto" in antworten[1] and antworten[2] == "gezeigt"
                 monkeypatch.setattr(hinweis, "VERSION", 2)
                 (tmp_path / "neue_fassung").touch()
                 for rolle in ROLLEN:

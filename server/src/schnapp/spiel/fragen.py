@@ -1,4 +1,4 @@
-"""The questions of the seekers: what may be asked, the answer and the area it rules out (S-100 to S-114).
+"""The questions of the seekers: what may be asked, the answer and the area it rules out (S-100 to S-119).
 
 A question is a class behind the interface `Frage`; a new one registers itself. Two things are kept apart:
 - `antwort` is the only place that gets the centre of the zone. It never sees a location of the hiders.
@@ -18,6 +18,7 @@ from shapely.geometry.base import BaseGeometry
 
 from schnapp.geo.ebene import Ebene, vereinigt
 from schnapp.geo.kugel import entfernung_m, entfernungen_m
+from schnapp.reichweite.erreichbar import Erreichbar
 from schnapp.spiel.fehler import Abgelehnt
 from schnapp.spiel.zustand import Ort
 
@@ -103,6 +104,8 @@ class Lage:
     orte: Callable[[str], Orte] = lambda art: Orte()
     orte_grund: str | None = None  # error code while the places are not there
     start: Ort | None = None  # of the thermometer
+    reichweite: Erreichbar | None = None  # what the hiders could reach, once the timetables were read
+    reichweite_grund: str | None = None  # error code if that is not possible in this round
 
     @property
     def durchmesser_m(self) -> float:
@@ -127,6 +130,9 @@ class Frage:
     ziehen: ClassVar[int]
     behalten: ClassVar[int]
     foto: ClassVar[bool] = False
+    einmal: ClassVar[bool] = False  # only once per round
+    sofort: ClassVar[bool] = False  # answered at once, there is nothing the hiders could do
+    mit_ort: ClassVar[bool] = True  # the area depends on where it was asked
     # Error codes that only the location sent with the question decides; `varianten` cannot know them
     vorbehalt: ClassVar[tuple[str, ...]] = ("ort_ungenau",)
 
@@ -371,3 +377,32 @@ class Foto(Frage):
 
     def antwort(self, lage: Lage, parameter: Parameter, ort: Ort, mitte: Ort) -> None:
         return None
+
+
+@anmelden
+class Reichweite(Frage):
+    """What could you not reach in the hiding time? The area is the answer, the same wherever it is asked."""
+
+    art, titel, ziehen, behalten = "reichweite", "Reichweite", 4, 2
+    einmal, sofort, mit_ort = True, True, False
+    vorbehalt = ()
+
+    def varianten(self, lage: Lage) -> Iterator[tuple[dict[str, Any], str | None]]:
+        yield {}, lage.reichweite_grund
+
+    def vorbereiten(self, lage: Lage, parameter: Parameter, ort: Ort | None) -> Ort | None:
+        if lage.reichweite is None:
+            raise Abgelehnt("fahrplan_fehlt")
+        return None  # says nothing about where the team is, so nothing is stored
+
+    def antwort(self, lage: Lage, parameter: Parameter, ort: Ort | None, mitte: Ort) -> str:
+        """The centre decides only whether there is an answer: if it was out of reach by the timetables, they
+        have gaps, and nothing false may be said (S-119)."""
+        if not lage.reichweite.enthaelt(mitte):
+            raise Abgelehnt("fahrplan_unvollstaendig")
+        return "gezeigt"
+
+    def ausgeschlossen(
+        self, ebene: Ebene, lage: Lage, parameter: Parameter, ort: Ort | None, antwort: Any
+    ) -> BaseGeometry | None:
+        return None if lage.reichweite is None else ebene.ausserhalb(lage.reichweite.form(ebene, RAND_M))

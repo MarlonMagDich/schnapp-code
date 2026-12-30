@@ -19,6 +19,8 @@ import 'package:schnapp/karte/karten_flaeche.dart';
 import 'package:schnapp/karte/karten_inhalt.dart';
 import 'package:schnapp/karte/masse_text.dart';
 import 'package:schnapp/karte/ort.dart';
+import 'package:schnapp/konto/konto_leitung.dart';
+import 'package:schnapp/konto/server.dart';
 import 'package:schnapp/l10n/texte.dart';
 import 'package:schnapp/live/live_anbieter.dart';
 import 'package:schnapp/live/live_verbindung.dart';
@@ -55,6 +57,10 @@ class _FragenSeiteState extends ConsumerState<FragenSeite> {
   final Map<String, Object?> _wahl = {};
   bool _sendet = false;
   String? _fehler;
+
+  /// Counts the attempts to read the timetables; a cancelled one must not ask any more.
+  int _versuch = 0;
+  bool _liest = false;
 
   @override
   void initState() {
@@ -117,6 +123,48 @@ class _FragenSeiteState extends ConsumerState<FragenSeite> {
     // Back to the map: there the question runs, and there the answer arrives
     if (fehler == null) weg?.go('/spiel/${widget.spiel}');
   }
+
+  /// The server reads the timetables first, that takes a while. Only then the question is asked.
+  Future<void> _reichweite() async {
+    final t = Texte.of(context);
+    final weg = GoRouter.maybeOf(context);
+    final versuch = ++_versuch;
+    setState(() {
+      _liest = true;
+      _fehler = null;
+    });
+    String? fehler;
+    try {
+      await ref
+          .read(kontoProvider.notifier)
+          .frage('POST', '/v1/spiele/${widget.spiel}/reichweite');
+      if (!mounted || versuch != _versuch) return;
+      await _live.tun(
+        AktionArt.frageStellen,
+        daten: {'art': 'reichweite', 'parameter': const <String, Object?>{}},
+      );
+    } on ServerFehler catch (e) {
+      fehler = e.meldung;
+    } on KeinNetz {
+      fehler = t.fahrplanOhneNetz;
+    }
+    if (!mounted || versuch != _versuch) return;
+    setState(() {
+      _liest = false;
+      _fehler = fehler;
+    });
+    if (fehler == null) {
+      weg?.go('/spiel/${widget.spiel}');
+    } else {
+      // The reason may hold for the whole round
+      ref.invalidate(katalogProvider(widget.spiel));
+    }
+  }
+
+  void _abbrechen() => setState(() {
+    _versuch++;
+    _liest = false;
+  });
 
   Future<void> _neuStarten() async {
     final t = Texte.of(context);
@@ -197,6 +245,18 @@ class _FragenSeiteState extends ConsumerState<FragenSeite> {
             body: katalog.hasError && !katalog.isLoading
                 ? Zustand.offline(onWeg: nochmal)
                 : Zustand.laden(onWeg: nochmal),
+          );
+        }
+        if (_liest) {
+          return Scaffold(
+            appBar: AppBar(title: Text(t.frageArt('reichweite'))),
+            body: SafeArea(
+              child: Zustand.laden(
+                titel: t.fahrplanLaden,
+                text: t.fahrplanLadenText,
+                onWeg: _abbrechen,
+              ),
+            ),
           );
         }
         final team = mitspielerAus(sicht)
@@ -282,10 +342,12 @@ class _FragenSeiteState extends ConsumerState<FragenSeite> {
         onPressed: !v.moeglich
             ? null
             : () => unawaited(
-                _tun(AktionArt.frageStellen, {
-                  'art': f.code,
-                  'parameter': v.parameter,
-                }),
+                f.art == FragenArt.reichweite
+                    ? _reichweite()
+                    : _tun(AktionArt.frageStellen, {
+                        'art': f.code,
+                        'parameter': v.parameter,
+                      }),
               ),
       ),
       if (f.art == FragenArt.thermometer)
@@ -331,13 +393,16 @@ class _FragenSeiteState extends ConsumerState<FragenSeite> {
         [
           t.frageKarten(v.ziehen, verstecker, v.behalten),
           if (v.faktor > 1) t.frageMehrfach(v.faktor),
-          if (f.art == FragenArt.foto)
+          if (f.art == FragenArt.reichweite)
+            t.frageSofort
+          else if (f.art == FragenArt.foto)
             '${t.frageMinutenFoto(minuten)}.'
           else
             '${t.frageMinuten(minuten)}.',
         ].join(' '),
         style: leise,
       ),
+      if (f.art == FragenArt.reichweite) Text(t.fahrplanQuelle, style: leise),
     ];
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -405,6 +470,7 @@ class _FragenSeiteState extends ConsumerState<FragenSeite> {
     if (f.art == FragenArt.foto) {
       return [t.frageVorFoto(t.frageMotivName('${v.parameter['motiv']}'))];
     }
+    if (f.art == FragenArt.reichweite) return [t.frageVorReichweite];
     if (hier == null) return [t.frageOhneStandort];
     final orte = orteDerArt(_netz, v.parameter['ortsart'] as String?);
     double meter(String name) => (v.parameter[name] as num? ?? 0).toDouble();

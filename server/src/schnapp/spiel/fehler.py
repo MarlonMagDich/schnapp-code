@@ -43,6 +43,16 @@ TEXTE = {
     "nicht_im_kleinen": "Diese Frage gibt es im kleinen Spiel nicht.",
     "thermometer_start": "Startet zuerst das Thermometer.",
     "thermometer_kurz": "Ihr seid dafür noch nicht weit genug vom Start entfernt.",
+    "schon_gefragt": "Diese Frage gibt es nur einmal pro Runde.",
+    "fahrplan_fehlt": "Die Fahrpläne sind gerade nicht erreichbar. Versucht es später noch einmal, das kostet"
+    " nichts.",
+    "fahrplan_unvollstaendig": "Für diese Gegend fehlen Fahrpläne. Deshalb gibt es diese Frage in dieser"
+    " Runde nicht, sie kostet nichts.",
+    "reichweite_alles": "In eurem Gebiet war fast alles erreichbar. Die Frage würde nichts ausschließen und"
+    " kostet nichts.",
+    "reichweite_aus": "Diese Frage ist gerade abgeschaltet.",
+    "reichweite_auto": "Mit dem Auto ist fast alles erreichbar. Deshalb gibt es diese Frage hier nicht.",
+    "reichweite_umzug": "Die Zone wurde gewechselt. Seitdem sagt die Versteckzeit nichts mehr aus.",
     "keine_frage": "Diese Frage ist nicht mehr offen.",
     "antwort_fest": "Diese Antwort steht schon fest und lässt sich nicht ändern.",
     "foto_fehlt": "Dafür braucht es ein Foto.",

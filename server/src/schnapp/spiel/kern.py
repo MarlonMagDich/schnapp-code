@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 from collections.abc import Callable, Iterable
 from copy import deepcopy
@@ -17,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from schnapp.geo.ebene import Ebene
 from schnapp.geo.kugel import entfernung_m
+from schnapp.reichweite.erreichbar import Erreichbar
 from schnapp.spiel import fragen, modi
 from schnapp.spiel import zustand as zs
 from schnapp.spiel.fehler import TEXTE, Abgelehnt
@@ -66,6 +68,40 @@ class Gebiet(Protocol):
     def ebenen(self) -> list[Ebene]:
         """The planes ruled-out areas are worked out in; several for a very long area."""
         ...
+
+    def grenzen(self) -> tuple[float, float, float, float]:
+        """West, south, east, north."""
+        ...
+
+    def halt_im_umkreis(self, ort: Ort, radius_m: float) -> bool | None:
+        """None: the stops are not known."""
+        ...
+
+
+class Fahrplan(Protocol):
+    """Reachable areas of one game (`reichweite/runden.py`)."""
+
+    def holen(self, nr: int) -> Erreichbar | None:
+        """Of round `nr`; None: not asked for yet, or no timetables."""
+        ...
+
+    def grund(self, nr: int) -> str | None:
+        """Error code if there will be none in this round."""
+        ...
+
+
+@dataclass(frozen=True)
+class Abfrage:
+    """What the reachable area is worked out from. All players know it; no place of the hiders is in it."""
+
+    runde: int
+    start: Ort
+    ab: datetime
+    minuten: int
+    mittel: tuple[str, ...]
+    grenzen: tuple[float, float, float, float] | None
+    ebenen: list[Ebene]
+    halte_nahe: Callable[[float], bool | None]  # whether the map shows a stop this close to the start
 
 
 @dataclass(frozen=True)
@@ -140,6 +176,7 @@ class Spiel:
     def __init__(self, zustand: Zustand | None = None, gebiet: Gebiet | None = None):
         self.z = zustand or Zustand()
         self.gebiet = gebiet
+        self.fahrplan: Fahrplan | None = None
         self.neu: list[Ereignis] = []
         self._jetzt: tuple[datetime, datetime, datetime] | None = None  # happened, received, takes effect
         self._aktion_id: UUID | None = None
@@ -780,15 +817,21 @@ class Spiel:
             raise Abgelehnt("frage_offen")
         frage, parameter = fragen.frage(a.daten["art"]), dict(a.daten.get("parameter") or {})
         frage.pruefen(lage, parameter)
+        faktor = self.faktor(team, frage.art, parameter)
+        if frage.einmal and faktor > 1:
+            raise Abgelehnt("schon_gefragt")
         ort = frage.vorbereiten(lage, parameter, a.ort)
         if r.mitte is None:  # somebody who left the game deleted the own places
             raise Abgelehnt("frage_unmoeglich")
-        faktor = self.faktor(team, frage.art, parameter)
         daten = {
             "nr": r.fragen_zahl + 1,
             "art": frage.art,
             "parameter": parameter,
-            "minuten": regeln.foto_antwort_min if frage.foto else regeln.antwortzeit_min,
+            "minuten": 0
+            if frage.sofort
+            else regeln.foto_antwort_min
+            if frage.foto
+            else regeln.antwortzeit_min,
             "foto": frage.foto,
             "faktor": faktor,
             "ziehen": frage.ziehen * faktor,
@@ -801,9 +844,46 @@ class Spiel:
         """What questions depend on; `start` of a thermometer that is over, else that of `team`."""
         r, g = self.z.runde, self.gebiet
         start = start or (r.thermometer.get(team) if r and team else None)
+        grund = self._reichweite_grund() if r else None
+        erreichbar = self.fahrplan.holen(r.nr) if r and self.fahrplan and grund is None else None
+        reichweite = {"reichweite": erreichbar, "reichweite_grund": grund}
         if g is None:
-            return fragen.Lage(self.z.regeln.groesse, start=start)
-        return fragen.Lage(self.z.regeln.groesse, g.flaeche_m2, g.orte, g.orte_grund(), start)
+            return fragen.Lage(self.z.regeln.groesse, start=start, **reichweite)
+        return fragen.Lage(self.z.regeln.groesse, g.flaeche_m2, g.orte, g.orte_grund(), start, **reichweite)
+
+    def _reichweite_grund(self) -> str | None:
+        r = self.z.runde
+        if self.fahrplan is None:
+            return "reichweite_aus"
+        if "auto" in self.z.regeln.verkehrsmittel:
+            return "reichweite_auto"
+        if r.umgezogen:
+            return "reichweite_umzug"
+        if r.startpunkt is None:  # somebody who left the game deleted the own places
+            return "frage_unmoeglich"
+        return self.fahrplan.grund(r.nr)
+
+    def reichweite_abfrage(self) -> Abfrage:
+        """From the start of the round to the start of the search by the clock on the wall: that contains the
+        extension and every standstill, and everybody has seen both (S-116)."""
+        r, g = self.z.runde, self.gebiet
+        return Abfrage(
+            runde=r.nr,
+            start=dict(r.startpunkt),
+            ab=r.begonnen,
+            minuten=math.ceil((r.suche_seit - r.begonnen) / timedelta(minutes=1)),
+            mittel=self.z.regeln.verkehrsmittel,
+            grenzen=g.grenzen() if g else None,
+            ebenen=g.ebenen() if g else [],
+            halte_nahe=lambda radius_m: g.halt_im_umkreis(r.startpunkt, radius_m) if g else None,
+        )
+
+    def fragbar(self, team: str | None, art: str, parameter: dict[str, Any]) -> None:
+        """Raises the reason why this team cannot ask it now, wherever it is."""
+        [katalog] = [k for k in self.fragenkatalog(team) if k["art"] == art]
+        for v in katalog["varianten"]:
+            if v["parameter"] == parameter and v["grund"]:
+                raise Abgelehnt(v["grund"])
 
     def faktor(self, team: str, art: str, parameter: dict[str, Any]) -> int:
         """1, 2, 3 …: how often the same question counts already for those who share its answer (S-103)."""
@@ -834,6 +914,8 @@ class Spiel:
             for parameter, grund in frage.varianten(lage):
                 grund = allgemein or grund
                 faktor = self.faktor(team, frage.art, parameter) if r and team else 1
+                if frage.einmal and faktor > 1:
+                    grund, faktor = allgemein or "schon_gefragt", 1
                 varianten.append(
                     {
                         "parameter": parameter,

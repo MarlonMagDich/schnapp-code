@@ -207,10 +207,14 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
       vorher: alt.gesamt,
       orte: orteDerArt(karte.netz, frage.ortsart),
       gebiet: karte.gebiet.grenzen,
+      startpunkt: ortAus(_runde['startpunkt']),
     );
     final auftritt = Auftritt(
       ansage: '${frage.wort(t)}. ${frage.sinn(t)}',
-      bau: (_, lauf) => _Antrieb(lauf, _lauf),
+      // The stage lies above all pages and may outlive this one
+      bau: (_, lauf) => _Antrieb(lauf, (wert) {
+        if (mounted) _lauf.value = wert;
+      }),
     );
     _lauf.value = 0;
     setState(() {
@@ -751,14 +755,14 @@ class _Antrieb extends StatefulWidget {
   const new(this.lauf, this.ziel);
 
   final Animation<double> lauf;
-  final ValueNotifier<double> ziel;
+  final ValueChanged<double> ziel;
 
   @override
   State<_Antrieb> createState() => _AntriebState();
 }
 
 class _AntriebState extends State<_Antrieb> {
-  void _weiter() => widget.ziel.value = widget.lauf.value;
+  void _weiter() => widget.ziel(widget.lauf.value);
 
   @override
   void initState() {

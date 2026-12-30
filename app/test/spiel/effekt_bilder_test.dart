@@ -63,6 +63,7 @@ void main() {
     vorher: null,
     orte: orte,
     gebiet: gebiet,
+    startpunkt: const Ort(9.165, 47.658),
   );
 
   final effekte = {
@@ -75,6 +76,7 @@ void main() {
       {'ort': 'B'},
       {'ortsart': 'museum', 'reichweite_m': 1000},
     ),
+    'Reichweite': effekt('reichweite', 'gezeigt', {}),
   };
 
   for (final dunkel in [false, true]) {

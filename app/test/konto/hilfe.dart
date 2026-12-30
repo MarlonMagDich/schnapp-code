@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/misc.dart';
 import 'package:schnapp/app/merker.dart';
 import 'package:schnapp/einstellungen/einstellungen_seite.dart';
@@ -69,6 +71,9 @@ class FalscherServer {
   List<Map<String, Object?>> spiele = [];
   final List<String> anfragen = [];
 
+  /// Answers that come later, by method and path.
+  final Map<String, Completer<Object?>> langsam = {};
+
   /// Answers of other parts of the server; null: not theirs.
   Object? Function(String methode, String pfad, Map<String, Object?>? inhalt)?
   weiteres;
@@ -89,6 +94,9 @@ class FalscherServer {
     if (!netz) throw const KeinNetz();
     anfragen.add('$methode $pfad${token == 'frisch' ? ' frisch' : ''}');
     if (fehler case final ServerFehler f) throw f;
+    if (langsam['$methode $pfad'] case final spaeter?) {
+      return await spaeter.future;
+    }
     final weitere = weiteres?.call(methode, pfad, inhalt);
     if (weitere != null) return weitere;
     if (pfad == '/v1/hinweis') {

@@ -20,7 +20,7 @@ from schnapp.errors import ApiError
 from schnapp.hinweis import pruefe_bestaetigt
 from schnapp.spiel import zustand as zs
 from schnapp.spiel.fehler import Abgelehnt
-from schnapp.spiel.kern import Aktion, Gebiet, Spiel
+from schnapp.spiel.kern import Aktion, Fahrplan, Gebiet, Spiel
 from schnapp.spiel.regeln import Regeln
 from schnapp.spiel.uhr import Uhr, serverzeit
 from schnapp.spiel.zustand import Ereignis
@@ -46,6 +46,9 @@ class Ablage:
         self._sperren: WeakValueDictionary[UUID, asyncio.Lock] = WeakValueDictionary()
         # Told about stored events, in their order and before the next action of the same game
         self.beobachter: Callable[[UUID, list[Ereignis]], None] | None = None
+        # Reachable areas of a game, and who has to forget what belongs only to a round that is over
+        self.fahrplan: Callable[[UUID], Fahrplan] | None = None
+        self.nach_runde: list[Callable[[UUID], None]] = []
 
     def sperre(self, spiel_id: UUID) -> asyncio.Lock:
         """Lines up the actions of a game before they take a connection from the small pool."""
@@ -138,6 +141,9 @@ class Ablage:
             self._spiele.pop(spiel_id, None)  # may be ahead of the database
             raise
         self._merken(spiel_id, spiel)
+        if any(e.art == "runde_beendet" for e in neu):
+            for vergessen in self.nach_runde:
+                vergessen(spiel_id)
         if neu and self.beobachter is not None:
             self.beobachter(spiel_id, neu)
         if abgelehnt is not None:
@@ -217,6 +223,7 @@ class Ablage:
             spiel = Spiel(gebiet=gebiet)
             async for e in lesen(conn, spiel_id):
                 spiel.z.anwenden(e)
+        spiel.fahrplan = self.fahrplan and self.fahrplan(spiel_id)
         return spiel
 
     async def _speichern(self, conn: AsyncConnection, spiel_id: UUID, spiel: Spiel) -> list[Ereignis]:

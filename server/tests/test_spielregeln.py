@@ -1591,7 +1591,14 @@ def test_every_rule_has_a_test():
     assert len(regeln_im_text) == len(set(regeln_im_text)) > 40
     quelle = "".join(
         Path(__file__).with_name(n).read_text()
-        for n in ("test_spielregeln.py", "test_fragen.py", "test_spiele.py", "test_ortung.py", "test_chat.py")
+        for n in (
+            "test_spielregeln.py",
+            "test_fragen.py",
+            "test_reichweite.py",
+            "test_spiele.py",
+            "test_ortung.py",
+            "test_chat.py",
+        )
     )
     geprueft = {
         n for zeile in re.findall(r"^@regel\((.*)\)$", quelle, re.M) for n in re.findall(r"S-\d+", zeile)
@@ -1604,4 +1611,6 @@ def test_every_refusal_has_a_text():
     codes = set(re.findall(r'Abgelehnt\("(\w+)"\)', quelle))
     # Reasons in the catalogue of the questions, refused by `Frage.pruefen`
     codes |= {"orte_laden", "orte_fehlen", "nicht_im_kleinen", "thermometer_start"}
+    codes |= {"reichweite_aus", "reichweite_auto", "reichweite_umzug"}
+    codes |= {"fahrplan_fehlt", "fahrplan_unvollstaendig", "reichweite_alles"}
     assert codes == set(TEXTE)

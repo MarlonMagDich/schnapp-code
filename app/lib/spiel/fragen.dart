@@ -18,6 +18,7 @@ enum FragenArt {
   entfernung(Icons.straighten, 3),
   tentakel(Icons.hub_outlined, 1),
   foto(Icons.photo_camera_outlined, 4),
+  reichweite(Icons.directions_transit, 0),
 
   /// From a newer server.
   unbekannt(Icons.help_outline, 1);
@@ -81,6 +82,7 @@ class const Frage(final Map<String, dynamic> _json) {
         entfernungText(t, reichweite),
       ),
       FragenArt.foto => t.frageSatzFoto(motivName(t)),
+      FragenArt.reichweite => t.frageSatzReichweite,
       FragenArt.unbekannt => t.frageArt(''),
     };
   }
@@ -114,6 +116,7 @@ class const Frage(final Map<String, dynamic> _json) {
       ),
       (FragenArt.tentakel, Map()) => t.sinnTentakel,
       (FragenArt.foto, null) => t.sinnKeinFoto,
+      (FragenArt.reichweite, _) => t.sinnReichweite,
       _ => '',
     };
   }

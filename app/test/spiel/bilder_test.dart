@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -150,6 +152,16 @@ void main() {
       1500,
       {...runde(laeuft: false), 'orte': sucherOrte},
     ),
+    'fragen-reichweite': (
+      const FragenSeite(spiel),
+      1700,
+      {...runde(laeuft: false), 'orte': sucherOrte},
+    ),
+    'fragen-fahrplan': (
+      const FragenSeite(spiel),
+      800,
+      {...runde(laeuft: false), 'orte': sucherOrte},
+    ),
     'fragen-warten': (
       const SpielSeite(spiel),
       1300,
@@ -277,6 +289,13 @@ void main() {
         if (felder != null) {
           u.begruesse(felder);
           await echt(tester);
+        }
+        if (name == 'fragen-reichweite' || name == 'fragen-fahrplan') {
+          await tippe(tester, 'Reichweite');
+        }
+        if (name == 'fragen-fahrplan') {
+          u.server.langsam['POST /v1/spiele/$spiel/reichweite'] = Completer();
+          await tippe(tester, 'Reichweite fragen');
         }
         await tester.pump(const Duration(seconds: 1));
         expect(tester.takeException(), isNull);
