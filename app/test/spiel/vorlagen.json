@@ -1,0 +1,164 @@
+{
+ "klein": {
+  "standard": {
+   "groesse": "klein",
+   "dauer_stunden": 4,
+   "dauer_tage": null,
+   "durchgaenge": 1,
+   "versteckzeit_min": 30,
+   "verlaengerung_min": 10,
+   "zonenradius_m": 370,
+   "mitte": "ueberall",
+   "versteckort": "oeffentlich",
+   "verkehrsmittel": [
+    "bus",
+    "tram",
+    "ubahn",
+    "sbahn",
+    "regionalzug",
+    "faehre"
+   ],
+   "antwortzeit_min": 5,
+   "foto_antwort_min": 10,
+   "handkarten": 6,
+   "nachtruhe": null,
+   "endphase_fuer_sucher": true
+  },
+  "kurz": {
+   "groesse": "klein",
+   "dauer_stunden": 4,
+   "dauer_tage": null,
+   "durchgaenge": 1,
+   "versteckzeit_min": 15,
+   "verlaengerung_min": 10,
+   "zonenradius_m": 370,
+   "mitte": "ueberall",
+   "versteckort": "oeffentlich",
+   "verkehrsmittel": [
+    "bus",
+    "tram",
+    "ubahn",
+    "sbahn",
+    "regionalzug",
+    "faehre"
+   ],
+   "antwortzeit_min": 3,
+   "foto_antwort_min": 5,
+   "handkarten": 4,
+   "nachtruhe": null,
+   "endphase_fuer_sucher": true
+  }
+ },
+ "mittel": {
+  "standard": {
+   "groesse": "mittel",
+   "dauer_stunden": null,
+   "dauer_tage": 1,
+   "durchgaenge": 1,
+   "versteckzeit_min": 55,
+   "verlaengerung_min": 10,
+   "zonenradius_m": 370,
+   "mitte": "ueberall",
+   "versteckort": "oeffentlich",
+   "verkehrsmittel": [
+    "bus",
+    "tram",
+    "ubahn",
+    "sbahn",
+    "regionalzug",
+    "faehre"
+   ],
+   "antwortzeit_min": 5,
+   "foto_antwort_min": 10,
+   "handkarten": 6,
+   "nachtruhe": {
+    "beginn": "22:00:00",
+    "ende": "08:00:00"
+   },
+   "endphase_fuer_sucher": true
+  },
+  "kurz": {
+   "groesse": "mittel",
+   "dauer_stunden": null,
+   "dauer_tage": 1,
+   "durchgaenge": 1,
+   "versteckzeit_min": 25,
+   "verlaengerung_min": 10,
+   "zonenradius_m": 370,
+   "mitte": "ueberall",
+   "versteckort": "oeffentlich",
+   "verkehrsmittel": [
+    "bus",
+    "tram",
+    "ubahn",
+    "sbahn",
+    "regionalzug",
+    "faehre"
+   ],
+   "antwortzeit_min": 3,
+   "foto_antwort_min": 5,
+   "handkarten": 4,
+   "nachtruhe": {
+    "beginn": "22:00:00",
+    "ende": "08:00:00"
+   },
+   "endphase_fuer_sucher": true
+  }
+ },
+ "gross": {
+  "standard": {
+   "groesse": "gross",
+   "dauer_stunden": null,
+   "dauer_tage": 3,
+   "durchgaenge": 1,
+   "versteckzeit_min": 55,
+   "verlaengerung_min": 10,
+   "zonenradius_m": 370,
+   "mitte": "ueberall",
+   "versteckort": "oeffentlich",
+   "verkehrsmittel": [
+    "bus",
+    "tram",
+    "ubahn",
+    "sbahn",
+    "regionalzug",
+    "faehre"
+   ],
+   "antwortzeit_min": 5,
+   "foto_antwort_min": 20,
+   "handkarten": 6,
+   "nachtruhe": {
+    "beginn": "22:00:00",
+    "ende": "08:00:00"
+   },
+   "endphase_fuer_sucher": true
+  },
+  "kurz": {
+   "groesse": "gross",
+   "dauer_stunden": null,
+   "dauer_tage": 3,
+   "durchgaenge": 1,
+   "versteckzeit_min": 25,
+   "verlaengerung_min": 10,
+   "zonenradius_m": 370,
+   "mitte": "ueberall",
+   "versteckort": "oeffentlich",
+   "verkehrsmittel": [
+    "bus",
+    "tram",
+    "ubahn",
+    "sbahn",
+    "regionalzug",
+    "faehre"
+   ],
+   "antwortzeit_min": 3,
+   "foto_antwort_min": 5,
+   "handkarten": 4,
+   "nachtruhe": {
+    "beginn": "22:00:00",
+    "ende": "08:00:00"
+   },
+   "endphase_fuer_sucher": true
+  }
+ }
+}

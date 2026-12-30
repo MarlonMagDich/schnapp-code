@@ -1,0 +1,15 @@
+include: package:very_good_analysis/analysis_options.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - lib/l10n/texte*.dart
+    - android/**
+    - ios/**
+
+linter:
+  rules:
+    # An app, not a package: comments only where they say something new
+    public_member_api_docs: false
+    # The formatter breaks code at 80; comments may run on
+    lines_longer_than_80_chars: false

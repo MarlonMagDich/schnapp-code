@@ -1,0 +1,49 @@
+[project]
+name = "schnapp"
+version = "0.1.0"
+description = "Game server of Schnapp"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.170.2",
+    "httpx>=0.29.0",
+    "pillow>=13.0.0",
+    "psycopg[binary,pool]>=3.3.11",
+    "pyjwt[crypto]>=2.15.1",
+    "shapely>=2.1.2",
+    "tzfpy>=2.2.0",
+    "uvicorn>=0.58.0",
+    "websockets>=17.4",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/schnapp"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "RUF005"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q"
+markers = ["regel(*nummern): numbered rules of docs/spielregeln.md that the test proves"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-xdist>=3.9.0",
+    "ruff>=0.17.8",
+]

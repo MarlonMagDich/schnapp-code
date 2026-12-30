@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Schnapp – Konto löschen</title>
+<link rel="stylesheet" href="/seiten/seite_3.css">
+<script type="module" src="/seiten/konto-loeschen_10.js"></script>
+</head>
+<body>
+<main>
+  <p class="marke">Schnapp</p>
+  <h1>Konto löschen</h1>
+
+  <section id="info">
+    <p>Hier löschst du dein Konto, auch wenn du die App nicht mehr hast. In der App geht es unter „Einstellungen“ und „Konto löschen“.</p>
+    <h2>Das wird gelöscht</h2>
+    <ul>
+      <li>deine Anmeldung mit E-Mail-Adresse</li>
+      <li>dein Name und dein Symbol</li>
+      <li>alle Orte, die dein Handy beim Spielen geschickt hat</li>
+      <li>die Verbindung zu deinen Handys für Mitteilungen</li>
+    </ul>
+    <h2>Das bleibt</h2>
+    <p>Spielergebnisse deiner Gruppe. Statt deines Namens steht dort „Gelöschtes Konto“. In Sicherungskopien sind deine Daten nach spätestens sechs Monaten weg.</p>
+  </section>
+
+  <section id="anmelden">
+    <h2>1. Melde dich an</h2>
+    <p>So stellen wir sicher, dass nur du dein Konto löschst.</p>
+    <button id="google" class="neben" type="button">Mit Google anmelden</button>
+    <p class="oder">oder mit E-Mail und Passwort</p>
+    <form id="formular" novalidate>
+      <label for="email">E-Mail-Adresse</label>
+      <input id="email" type="email" autocomplete="email" required>
+      <label for="passwort">Passwort</label>
+      <input id="passwort" type="password" autocomplete="current-password" required>
+      <button type="submit">Anmelden</button>
+      <button id="vergessen" class="text" type="button">Passwort vergessen?</button>
+    </form>
+    <p class="oder">oder mit einem Link per E-Mail, wenn du dich mit Apple anmeldest und kein Passwort hast</p>
+    <form id="link-formular" novalidate>
+      <label for="link-email">E-Mail-Adresse deiner Apple-Anmeldung</label>
+      <input id="link-email" type="email" autocomplete="email" required>
+      <button class="neben" type="submit">Link schicken</button>
+    </form>
+    <p class="klein">Hast du bei Apple „E-Mail-Adresse verbergen“ gewählt? Dann endet deine Adresse auf privaterelay.appleid.com. Du findest sie auf account.apple.com unter „Mit Apple anmelden“ bei Schnapp.</p>
+    <p class="klein">Zum Anmelden nutzt Schnapp Firebase von Google. Erst wenn du dich anmeldest, wird eine Verbindung dorthin aufgebaut.</p>
+  </section>
+
+  <section id="bestaetigen" hidden>
+    <h2>2. Konto endgültig löschen</h2>
+    <p id="wer"></p>
+    <p>Das lässt sich nicht rückgängig machen. Läuft gerade ein Spiel, verlässt du es.</p>
+    <div id="code-feld" hidden>
+      <label for="bestaetigung">Bestätigungscode</label>
+      <input id="bestaetigung" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" aria-describedby="code-hilfe">
+      <p id="code-hilfe" class="klein">Er steht auf der Seite, auf der du den Link angefordert hast. Hast du keinen Link angefordert, tippe auf „Abbrechen“.</p>
+    </div>
+    <button id="loeschen" class="gefahr" type="button">Konto endgültig löschen</button>
+    <button id="abbrechen" class="neben" type="button">Abbrechen</button>
+  </section>
+
+  <section id="fertig" hidden>
+    <h2 tabindex="-1">Dein Konto ist gelöscht</h2>
+    <p>Danke, dass du mitgespielt hast. Du kannst diese Seite schließen.</p>
+  </section>
+
+  <section id="laeuft" hidden>
+    <h2 tabindex="-1">Dein Konto wird gelöscht</h2>
+    <p>Dein Name und dein Symbol sind schon weg. Der Rest ist noch nicht ganz gelöscht. Unser Server versucht es jede Minute weiter, bis alles weg ist. Du musst nichts mehr tun und kannst diese Seite schließen.</p>
+  </section>
+
+  <p id="meldung" role="alert"></p>
+  <noscript><p>Zum Löschen muss JavaScript eingeschaltet sein.</p></noscript>
+</main>
+</body>
+</html>

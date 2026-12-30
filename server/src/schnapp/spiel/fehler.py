@@ -1,0 +1,68 @@
+"""Reasons why the engine refuses an action: stable code plus German text for people."""
+
+from __future__ import annotations
+
+TEXTE = {
+    "aktion_unbekannt": "Das geht hier nicht.",
+    "nur_gastgeber": "Das kann nur der Host.",
+    "nur_verstecker": "Das kann nur das Team, das sich versteckt.",
+    "nur_sucher": "Das kann nur ein Team, das sucht.",
+    "nicht_dabei": "Du bist in diesem Spiel nicht dabei.",
+    "kein_team": "Du bist noch in keinem Team.",
+    "team_unbekannt": "Dieses Team gibt es nicht (mehr).",
+    "name_vergeben": "So heißt schon ein anderes Team.",
+    "farbe_vergeben": "Diese Farbe hat schon ein anderes Team.",
+    "falsche_phase": "Das geht gerade nicht.",
+    "uhr_steht": "Das Spiel steht gerade still.",
+    "zu_wenige_teams": "Dafür sind noch nicht genug Teams dabei.",
+    "reihenfolge_ungueltig": "Jedes Team muss genau einmal in der Reihenfolge stehen.",
+    "regeln_gesperrt": "Die Regeln lassen sich nur zwischen zwei Runden ändern.",
+    "regeln_ungueltig": "Diese Einstellung ist nicht möglich.",
+    "zone_zu_gross": "Die Versteckzone ist für dieses Spielgebiet zu groß.",
+    "halte_laden": "Die Haltestellen in eurem Gebiet werden noch geladen. Versucht es gleich noch einmal"
+    " oder erlaubt die Mitte überall.",
+    "halte_unerreichbar": "Die Haltestellen in eurem Gebiet lassen sich gerade nicht abrufen. Wir versuchen"
+    " es weiter. Erlaubt die Mitte überall, wenn ihr nicht warten wollt.",
+    "halte_fehlen": "In eurem Gebiet kennen wir keine passenden Haltestellen. Erlaubt die Mitte überall"
+    " oder wählt ein anderes Gebiet.",
+    "zu_spaet": "Bis zum Spielende bleibt zu wenig Zeit.",
+    "nachtruhe": "Während der Nachtruhe geht das nicht.",
+    "ort_fehlt": "Dafür fehlt der Standort.",
+    "anderes_handy": "Für euer Team ortet gerade ein anderes Handy.",
+    "nicht_im_team": "Diese Person ist nicht in deinem Team.",
+    "standort_sprung": "Dieser Standort passt nicht zu eurem letzten.",
+    "ort_nicht_erlaubt": "An diesem Ort ist das nicht erlaubt.",
+    "ausserhalb_zone": "Dieser Ort liegt nicht in eurer Versteckzone.",
+    "frage_offen": "Eure letzte Frage ist noch offen.",
+    "frage_unbekannt": "Diese Frage gibt es in diesem Spiel nicht.",
+    "frage_unmoeglich": "Diese Frage lässt sich gerade nicht beantworten. Sie kostet nichts.",
+    "ort_ungenau": "Dein Standort ist dafür gerade zu ungenau. Versuch es im Freien noch einmal.",
+    "orte_laden": "Die Orte in eurem Gebiet werden noch geladen. Versucht es gleich noch einmal.",
+    "orte_fehlen": "Davon gibt es in eurem Gebiet zu wenige.",
+    "orte_zu_weit": "In dieser Reichweite gibt es davon zu wenige.",
+    "nicht_im_kleinen": "Diese Frage gibt es im kleinen Spiel nicht.",
+    "thermometer_start": "Startet zuerst das Thermometer.",
+    "thermometer_kurz": "Ihr seid dafür noch nicht weit genug vom Start entfernt.",
+    "keine_frage": "Diese Frage ist nicht mehr offen.",
+    "antwort_fest": "Diese Antwort steht schon fest und lässt sich nicht ändern.",
+    "foto_fehlt": "Dafür braucht es ein Foto.",
+    "hand_voll": "Ihr habt schon so viele Karten wie erlaubt.",
+    "karte_fehlt": "Diese Karte habt ihr nicht.",
+    "schon_gemeldet": "Das habt ihr schon gemeldet.",
+    "fund_zu_spaet": "Ein anderes Team war schneller, eure Meldung kommt zu spät.",
+    "kein_fund": "Dazu gibt es keine offene Meldung.",
+    "noch_warten": "Bitte wartet noch kurz, bis ihr das entscheiden könnt.",
+    "gastgeber_da": "Der Host ist noch erreichbar.",
+    "veraltet": "Das kam zu spät an und zählt nicht mehr.",
+    "kein_notfall": "Es läuft kein Notfall.",
+    "chat_voll": "Dieser Chat ist voll.",
+}
+
+
+class Abgelehnt(Exception):
+    """The action is not possible; the state is unchanged."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+        self.meldung = TEXTE[code]

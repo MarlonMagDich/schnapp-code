@@ -1,0 +1,401 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart';
+import 'package:schnapp/live/leitung.dart';
+import 'package:schnapp/live/schnittstelle.g.dart';
+import 'package:schnapp/live/speicher.dart';
+
+enum Netz { verbindet, verbunden, offline, beendet }
+
+/// What the views need to know about the connection and the game.
+@immutable
+class LiveStand {
+  const new({
+    this.netz = Netz.verbindet,
+    this.sicht,
+    this.konto,
+    this.ende,
+    this.meldung,
+    this.versatz = Duration.zero,
+  });
+
+  final Netz netz;
+
+  /// The last known view, also without network.
+  final SpielSicht? sicht;
+  final String? konto;
+
+  /// Why there will be no further attempt, with the German text of the server.
+  final FehlerCode? ende;
+  final String? meldung;
+
+  /// Server time minus clock of the phone, for countdowns.
+  final Duration versatz;
+
+  LiveStand mit({
+    Netz? netz,
+    SpielSicht? sicht,
+    String? konto,
+    Duration? versatz,
+  }) => LiveStand(
+    netz: netz ?? this.netz,
+    sicht: sicht ?? this.sicht,
+    konto: konto ?? this.konto,
+    ende: ende,
+    meldung: meldung,
+    versatz: versatz ?? this.versatz,
+  );
+}
+
+/// [erneuern] asks for a fresh sign-in instead of the remembered one.
+typedef TokenHolen = Future<String> Function({bool erneuern});
+
+/// Keeps one game in step with the server: docs/schnittstelle.md.
+class LiveVerbindung {
+  new({
+    required this.spiel,
+    required this._speicher,
+    required this._token,
+    required this._oeffnen,
+    this._uhr = DateTime.now,
+  });
+
+  static const _tokenAlter = Duration(minutes: 45);
+  static const _laengstePause = Duration(seconds: 30);
+  static const _quittungFrist = Duration(seconds: 20);
+  static const _nachsicht = Duration(seconds: 3);
+  static const _serverfehlerHoechstens = 5;
+
+  final String spiel;
+  final Speicher _speicher;
+  final TokenHolen _token;
+  final LeitungOeffnen _oeffnen;
+  final DateTime Function() _uhr;
+
+  final ValueNotifier<LiveStand> _stand = ValueNotifier(const LiveStand());
+  ValueListenable<LiveStand> get stand => _stand;
+
+  final _takt = Stopwatch()..start();
+
+  /// When actions of this start of the app happened, by a clock nobody can set.
+  final Map<String, Duration> _geschehen = {};
+
+  Leitung? _leitung;
+  Completer<void>? _pause;
+  (String, Completer<Map<String, dynamic>>)? _unterwegs;
+  Map<String, dynamic> _sicht = {};
+  Timer? _offlineBald;
+  bool _pumpt = false;
+  bool _zu = false;
+  int _abgewiesen = 0;
+  DateTime? _pingUm;
+
+  /// Shows the stored view and connects. Ends with [schliessen] or a final error.
+  Future<void> starten() async {
+    final alt = await _speicher.stand(spiel);
+    if (alt?.sicht case final String sicht) {
+      _sicht = jsonDecode(sicht) as Map<String, dynamic>;
+      _setzen(_stand.value.mit(sicht: SpielSicht(_sicht), konto: alt!.konto));
+    }
+    var fehlversuche = 0;
+    while (!_zu) {
+      final verbunden = await _einmal();
+      if (_zu || _stand.value.netz == Netz.beendet) return;
+      fehlversuche = verbunden ? 0 : fehlversuche + 1;
+      if (verbunden) {
+        // Often back at once; no message for that
+        _offlineBald ??= Timer(_nachsicht, _offline);
+      } else {
+        _offline();
+      }
+      await _warten(fehlversuche);
+    }
+  }
+
+  void _offline() {
+    if (_stand.value.netz != Netz.beendet) {
+      _setzen(_stand.value.mit(netz: Netz.offline));
+    }
+  }
+
+  void _setzen(LiveStand neu) {
+    if (!_zu) _stand.value = neu;
+  }
+
+  Future<void> _warten(int fehlversuche) async {
+    final sekunden = min(_laengstePause.inSeconds, 1 << min(fehlversuche, 5));
+    final pause = _pause = Completer<void>();
+    final wecker = Timer(Duration(seconds: sekunden), jetztVersuchen);
+    await pause.future;
+    wecker.cancel();
+    _pause = null;
+  }
+
+  /// The app comes to the front or the phone has network again: do not wait any longer.
+  void jetztVersuchen() {
+    if (_pause case final pause? when !pause.isCompleted) pause.complete();
+  }
+
+  Future<void> schliessen() async {
+    _zu = true;
+    _offlineBald?.cancel();
+    jetztVersuchen();
+    await _leitung?.schliessen();
+    _stand.dispose();
+  }
+
+  // --- one connection ---
+
+  /// True if the server let us in.
+  Future<bool> _einmal() async {
+    Timer? ping;
+    Timer? erneuern;
+    var drin = false;
+    try {
+      final token = await _token(erneuern: _abgewiesen > 0);
+      final leitung = _leitung = await _oeffnen().timeout(_quittungFrist);
+      if (_zu) return false;
+      final alt = await _speicher.stand(spiel);
+      _senden({
+        'art': 'anmelden',
+        'protokoll': protokoll,
+        'token': token,
+        'spiel': spiel,
+        if (alt != null) 'strom': alt.strom,
+        if (alt != null) 'nr': await _speicher.letzteNr(spiel),
+        'chat': await _speicher.chatStaende(spiel),
+      });
+      ping = Timer.periodic(puls, (_) {
+        _pingUm = _uhr();
+        _senden({'art': 'ping'});
+      });
+      erneuern = Timer.periodic(_tokenAlter, (_) => unawaited(_erneuern()));
+      await for (final text in leitung.empfang.timeout(stille)) {
+        if (_zu) break;
+        final n = jsonDecode(text) as Map<String, dynamic>;
+        if (n['art'] == 'sicht') drin = true;
+        await _verarbeiten(n);
+        if (_stand.value.netz == Netz.beendet) break;
+      }
+    } on Object catch (fehler) {
+      // No network, server away, silence: all the same for the person. The type only, no contents
+      debugPrint('Live: ${fehler.runtimeType}');
+    } finally {
+      ping?.cancel();
+      erneuern?.cancel();
+      _pingUm = null;
+      final leitung = _leitung;
+      _leitung = null;
+      if (_unterwegs case (_, final offen) when !offen.isCompleted) {
+        offen.completeError(const _Abgerissen());
+      }
+      unawaited(leitung?.schliessen().catchError((_) {}));
+    }
+    return drin;
+  }
+
+  void _senden(Map<String, dynamic> n) => _leitung?.senden(jsonEncode(n));
+
+  Future<void> _erneuern() async {
+    try {
+      final token = await _token(erneuern: true);
+      _senden({'art': 'token', 'token': token});
+    } on Object catch (fehler) {
+      // The server ends the connection when the old one has run out
+      debugPrint('Live: token ${fehler.runtimeType}');
+    }
+  }
+
+  Future<void> _verarbeiten(Map<String, dynamic> n) async {
+    switch (n['art']) {
+      case 'willkommen':
+        _abgewiesen = 0;
+        final konto = n['konto'] as String;
+        await _speicher.begruesst(
+          spiel,
+          n['strom'] as String,
+          konto,
+          vonVorn: n['von_vorn'] as bool,
+        );
+        _setzen(
+          _stand.value.mit(konto: konto, versatz: _versatz(n['zeit'], _uhr())),
+        );
+      case 'ereignisse':
+        await _speicher.merken(
+          spiel,
+          (n['liste'] as List).cast<Map<String, dynamic>>(),
+        );
+      case 'sicht':
+        final felder = (n['felder'] as Map).cast<String, dynamic>();
+        _sicht = n['voll'] as bool ? felder : {..._sicht, ...felder};
+        await _speicher.sichtMerken(spiel, _sicht);
+        _offlineBald?.cancel();
+        _offlineBald = null;
+        _setzen(
+          _stand.value.mit(netz: Netz.verbunden, sicht: SpielSicht(_sicht)),
+        );
+        unawaited(_pumpen());
+      case 'chat':
+        await _speicher.chatMerken(
+          spiel,
+          (n['liste'] as List).cast<Map<String, dynamic>>(),
+          konto: _stand.value.konto,
+        );
+      case 'quittung':
+        if (_unterwegs case (final id, final offen)
+            when id == n['id'] && !offen.isCompleted) {
+          offen.complete(n);
+        }
+      case 'pong':
+        final jetzt = _uhr();
+        if (_pingUm case final ab?) {
+          final mitte = ab.add(jetzt.difference(ab) ~/ 2);
+          _setzen(_stand.value.mit(versatz: _versatz(n['zeit'], mitte)));
+        }
+      case 'fehler':
+        await _fehler(FehlerCode.von(n['fehler']), n['meldung'] as String?);
+    }
+  }
+
+  Duration _versatz(Object? serverzeit, DateTime handyzeit) =>
+      DateTime.parse(serverzeit! as String).difference(handyzeit);
+
+  Future<void> _fehler(FehlerCode code, String? meldung) async {
+    // Once with a fresh sign-in; refused again, the person has to sign in
+    final abgemeldet =
+        code == FehlerCode.anmeldungUngueltig && ++_abgewiesen > 1;
+    if (!abgemeldet && !endgueltigeFehler.contains(code)) return;
+    if (code == FehlerCode.nichtDabei) {
+      await _speicher.vergessen(spiel);
+      _sicht = {};
+      _setzen(LiveStand(netz: Netz.beendet, ende: code, meldung: meldung));
+      return;
+    }
+    final alt = _stand.value;
+    _setzen(
+      LiveStand(
+        netz: Netz.beendet,
+        sicht: alt.sicht,
+        konto: alt.konto,
+        ende: code,
+        meldung: meldung,
+        versatz: alt.versatz,
+      ),
+    );
+  }
+
+  // --- actions ---
+
+  /// Stores the action first and then sends it as soon as there is network, all in their order.
+  Future<void> tun(
+    AktionArt was, {
+    Map<String, Object?> daten = const {},
+    Map<String, double>? ort,
+  }) async {
+    final id = neueKennung();
+    _geschehen[id] = _takt.elapsed;
+    await _speicher.einreihen(
+      AusgangCompanion.insert(
+        spiel: spiel,
+        id: id,
+        was: was.code,
+        zeitMs: _uhr().millisecondsSinceEpoch,
+        daten: jsonEncode(daten),
+        ort: Value(ort == null ? null : jsonEncode(ort)),
+      ),
+      ausser: _unterwegs?.$1,
+    );
+    unawaited(_pumpen());
+  }
+
+  /// Pause or end: a place that is still waiting must not leave any more.
+  Future<void> standorteVergessen() async {
+    if (!_zu) await _speicher.standorteVergessen(spiel, ausser: _unterwegs?.$1);
+  }
+
+  /// Clears a refused action after the person has read why.
+  Future<void> gelesen(String id) => _speicher.erledigt(id);
+
+  Stream<List<Nachricht>> get chat => _speicher.chatVerlauf(spiel);
+
+  /// The person has the messages of this chat in front of them; null: common chat.
+  Future<void> chatGelesen(String? team) => _speicher.chatGelesen(spiel, team);
+
+  Stream<List<Wartend>> get nachzuegler => _speicher.nachzuegler(spiel);
+
+  /// One action after the other, the next one only after the receipt: this keeps the order.
+  Future<void> _pumpen() async {
+    if (_pumpt) return;
+    _pumpt = true;
+    try {
+      while (!_zu && _stand.value.netz == Netz.verbunden && _leitung != null) {
+        final a = await _speicher.naechste(spiel);
+        if (a == null) return;
+        await _abliefern(a);
+      }
+    } on _Abgerissen {
+      // Stays in the outbox; the same id counts only once
+    } on TimeoutException {
+      await _leitung?.schliessen();
+    } finally {
+      _unterwegs = null;
+      _pumpt = false;
+    }
+    // Added or connected again while this run was ending
+    if (!_zu &&
+        _stand.value.netz == Netz.verbunden &&
+        _leitung != null &&
+        await _speicher.naechste(spiel) != null) {
+      unawaited(_pumpen());
+    }
+  }
+
+  Future<void> _abliefern(Wartend a) async {
+    final offen = Completer<Map<String, dynamic>>();
+    _unterwegs = (a.id, offen);
+    final gesendet = _uhr().toUtc();
+    _senden({
+      'art': 'aktion',
+      'id': a.id,
+      'was': a.was,
+      'zeit': gesendet.subtract(_alter(a, gesendet)).toIso8601String(),
+      'gesendet': gesendet.toIso8601String(),
+      'daten': jsonDecode(a.daten),
+      if (a.ort != null) 'ort': jsonDecode(a.ort!),
+    });
+    final q = await offen.future.timeout(_quittungFrist);
+    _unterwegs = null;
+    final versuche = a.versuche + 1;
+    if (q['ok'] == true) {
+      await _speicher.erledigt(a.id);
+    } else if (q['endgueltig'] == true ||
+        (FehlerCode.von(q['fehler']) == FehlerCode.serverfehler &&
+            versuche >= _serverfehlerHoechstens)) {
+      // Nobody needs to hear about a location that came too late
+      Speicher.nurOrt.contains(a.was)
+          ? await _speicher.erledigt(a.id)
+          : await _speicher.ablehnen(a.id, q['meldung'] as String? ?? '');
+    } else {
+      await _speicher.versucht(a.id, versuche);
+      await Future<void>.delayed(const Duration(seconds: 5));
+      return;
+    }
+    _geschehen.remove(a.id);
+  }
+
+  /// How long ago it happened. The running clock stands while the phone sleeps, the other one can be set:
+  /// the longer time is right unless somebody set the clock forward.
+  Duration _alter(Wartend a, DateTime jetzt) {
+    final uhr = Duration(milliseconds: jetzt.millisecondsSinceEpoch - a.zeitMs);
+    final takt = switch (_geschehen[a.id]) {
+      final ab? => _takt.elapsed - ab,
+      null => Duration.zero,
+    };
+    return uhr > takt ? uhr : takt;
+  }
+}
+
+class const _Abgerissen() implements Exception;

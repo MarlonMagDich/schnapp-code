@@ -1,0 +1,383 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:schnapp/gestaltung/bewegung.dart';
+import 'package:schnapp/gestaltung/buehne.dart';
+import 'package:schnapp/gestaltung/farben.dart';
+import 'package:schnapp/gestaltung/masse.dart';
+import 'package:schnapp/gestaltung/schrift.dart';
+import 'package:schnapp/gestaltung/signal.dart';
+import 'package:schnapp/gestaltung/signalgeber.dart';
+import 'package:schnapp/konto/konto_leitung.dart';
+import 'package:schnapp/l10n/texte.dart';
+import 'package:schnapp/live/live_anbieter.dart';
+import 'package:schnapp/live/live_verbindung.dart';
+import 'package:schnapp/live/schnittstelle.g.dart';
+import 'package:schnapp/live/speicher.dart';
+import 'package:schnapp/ortung/ortung.dart';
+import 'package:schnapp/ortung/ortung_plan.dart';
+import 'package:schnapp/spiel/chat.dart';
+import 'package:schnapp/spiel/foto.dart';
+import 'package:schnapp/spiel/fragen.dart';
+import 'package:schnapp/spiel/notfall.dart';
+import 'package:schnapp/spiel/spiel_dienst.dart';
+import 'package:schnapp/spiel/teams.dart';
+
+/// Above every page: keeps the connection of the open game until its end, wherever the person is in the app.
+/// Only so a new disclaimer is asked right after the game (FE-07), and the start reaches everybody.
+class Spielbegleiter extends ConsumerWidget {
+  const new({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final spiel = ref.watch(offenesSpielProvider);
+    final bereit = ref.watch(
+      kontoProvider.select((k) => k.schritt == Schritt.bereit),
+    );
+    return Stack(
+      children: [
+        child,
+        if (spiel != null && bereit) _Wache(spiel, key: ValueKey(spiel)),
+      ],
+    );
+  }
+}
+
+class _Wache extends ConsumerStatefulWidget {
+  const new(this.spiel, {super.key});
+
+  final String spiel;
+
+  @override
+  ConsumerState<_Wache> createState() => _WacheState();
+}
+
+class _WacheState extends ConsumerState<_Wache> {
+  /// After this the start is over; a phone that comes back later only shows the game.
+  static const _frisch = Duration(seconds: 30);
+
+  late final LiveVerbindung _live;
+  late final ProviderSubscription<LiveVerbindung> _abo;
+  String? _phase;
+
+  /// Centre and zone as last told by a signal; `null`: nothing seen of this game yet.
+  ({Object? mitte, bool draussen, bool rand})? _zone;
+
+  /// Round, open questions and number of answers as last told by a signal.
+  ({Object? runde, Set<String> offen, int antworten})? _fragen;
+  bool _verbunden = false;
+
+  /// Calls for help of others as last told by a signal, and whether an emergency was running then.
+  Set<String> _rufe = const {};
+  bool _notfall = false;
+
+  /// Unread messages as last told by a signal; null: nothing read from the phone yet.
+  int? _ungelesen;
+  late final Ortung _ortung;
+  late final SignalEinstellungen _signal;
+
+  @override
+  void initState() {
+    super.initState();
+    _ortung = ref.read(ortungProvider.notifier);
+    _signal = ref.read(signalEinstellungProvider.notifier);
+    _abo = ref.listenManual(liveProvider(widget.spiel), (_, _) {});
+    _live = _abo.read();
+    _live.stand.addListener(_neu);
+    _phase = _live.stand.value.sicht?.phase;
+    // Not while the page is being built
+    scheduleMicrotask(() {
+      if (mounted) _folgen(_live.stand.value);
+    });
+  }
+
+  @override
+  void dispose() {
+    _live.stand.removeListener(_neu);
+    _abo.close();
+    final (ortung, signal) = (_ortung, _signal);
+    // The game is over or somebody else signed in: from now on nobody is located
+    scheduleMicrotask(() {
+      if (!ortung.lebt) return;
+      unawaited(ortung.beenden());
+      signal.verstecken(an: false);
+    });
+    super.dispose();
+  }
+
+  /// Location and signals of the running round, wherever the person is in the app.
+  void _folgen(LiveStand stand) {
+    final t = Texte.of(context);
+    unawaited(
+      _ortung.folgen(
+        _live,
+        titel: t.spielMitteilungTitel,
+        text: t.spielMitteilungText,
+      ),
+    );
+    final sicht = stand.sicht;
+    if (sicht == null) return;
+    if (stand.netz != Netz.beendet) {
+      ref.read(kontoProvider.notifier).imSpiel(an: spielLaeuft(stand));
+    }
+    final ich = sicht.spieler[stand.konto];
+    final team = ich is Map ? ich['team'] : null;
+    // The start is still heard on the way; silent from the hiding place on, at the latest when the search begins
+    final platz = sicht.phase != 'verstecken' || sicht.runde?['mitte'] != null;
+    final notfall = notfallLaeuft(stand);
+    _signal.verstecken(
+      an: !notfall && platz && team != null && team == sicht.runde?['team'],
+    );
+    _notfallMelden(sicht, stand.konto);
+    _zoneMelden(sicht);
+    _fragenMelden(sicht, stand.konto);
+    // Photos taken in a dead zone leave as soon as there is network
+    final verbunden = stand.netz == Netz.verbunden;
+    if (verbunden && !_verbunden) {
+      unawaited(ref.read(fotoAusgangProvider.notifier).jetztVersuchen());
+    }
+    _verbunden = verbunden;
+  }
+
+  /// Everybody hears a call for help, also the hiders and whoever opens the app only now; the caller already has.
+  void _notfallMelden(SpielSicht sicht, String? konto) {
+    final rufe = {
+      for (final MapEntry(:key, :value)
+          in ((sicht.notfall?['rufe'] as Map?) ?? const {}).entries)
+        if (key != konto) '$key $value',
+    };
+    final alt = _rufe;
+    _rufe = sicht.notfall == null ? const {} : {...alt, ...rufe};
+    final signale = ref.read(signalgeberProvider);
+    if (rufe.difference(alt).isEmpty) {
+      if (_notfall && sicht.notfall == null) signale.geben(Signal.hinweis);
+      _notfall = sicht.notfall != null;
+      return;
+    }
+    _notfall = true;
+    final t = Texte.of(context);
+    ref.read(buehneProvider)
+      ..leeren()
+      ..zeigen(
+        Auftritt(
+          ansage: '${t.notfallTitel}. ${t.notfallSteht}',
+          bau: (context, lauf) => Moment(
+            lauf: lauf,
+            farbe: Farben.of(context).gefahr,
+            titel: t.notfallTitel,
+            text: t.notfallSteht,
+          ),
+        ),
+      );
+    // Not only with the stage: that shows nothing in the background
+    signale.geben(Signal.notfall);
+  }
+
+  /// Hiders hear a new question, seekers a new answer.
+  void _fragenMelden(SpielSicht sicht, String? konto) {
+    final runde = sicht.runde;
+    final ich = sicht.spieler[konto];
+    final team = ich is Map ? ich['team'] : null;
+    final versteckt = team != null && team == runde?['team'];
+    final neu = (
+      runde: runde?['nr'],
+      offen: {
+        for (final MapEntry(:key, :value) in offeneAus(runde).entries)
+          '$key ${value.nr}',
+      },
+      antworten: antwortenAus(runde).length,
+    );
+    final alt = _fragen;
+    _fragen = neu;
+    if (alt == null || alt.runde != neu.runde || team == null) return;
+    final signale = ref.read(signalgeberProvider);
+    if (versteckt) {
+      if (neu.offen.difference(alt.offen).isNotEmpty) {
+        signale.geben(Signal.frage);
+      }
+    } else if (neu.antworten > alt.antworten) {
+      signale.geben(Signal.antwort);
+    }
+  }
+
+  /// In the pocket only the vibration tells: zone set, edge close, outside. The words are in the view.
+  void _zoneMelden(SpielSicht sicht) {
+    final runde = sicht.runde;
+    final lage = ref.read(ortungProvider).lage;
+    final sucht = const {'suchen', 'endphase'}.contains(sicht.phase);
+    final neu = (
+      mitte: jsonEncode(runde?['mitte']),
+      draussen:
+          sucht &&
+          (runde?['ausserhalb_seit_s'] != null || lage == ZonenLage.draussen),
+      rand: sucht && lage == ZonenLage.rand,
+    );
+    final alt = _zone;
+    _zone = neu;
+    if (alt == null) return;
+    final signale = ref.read(signalgeberProvider);
+    if (neu.draussen && !alt.draussen) {
+      signale.geben(Signal.zoneVerlassen);
+    } else if (neu.rand && !alt.rand && !alt.draussen) {
+      signale.geben(Signal.hinweis);
+    } else if (runde?['mitte'] != null && neu.mitte != alt.mitte) {
+      signale.geben(Signal.hinweis);
+    }
+  }
+
+  void _neu() {
+    final stand = _live.stand.value;
+    final LiveStand(:sicht, :ende, :versatz) = stand;
+    _folgen(stand);
+    final phase = sicht?.phase;
+    if (ende == FehlerCode.nichtDabei || phase == 'ende') {
+      // Not while the connection still tells its listeners
+      scheduleMicrotask(() {
+        if (mounted) {
+          ref.read(offenesSpielProvider.notifier).schliessen(widget.spiel);
+        }
+      });
+      return;
+    }
+    if (sicht == null) return;
+    final vorher = _phase;
+    _phase = phase;
+    if (vorher != 'lobby' || phase == 'lobby') return;
+    final start = DateTime.tryParse(sicht.gestartet ?? '');
+    if (start == null) return;
+    final jetzt = DateTime.now().add(versatz);
+    if (jetzt.difference(start) < _frisch) _anzaehlen(sicht);
+  }
+
+  void _anzaehlen(SpielSicht sicht) {
+    final t = Texte.of(context);
+    final signale = ref.read(signalgeberProvider);
+    final team = teamsAus(sicht)
+        .where((team) => team.id == sicht.runde?['team'])
+        .firstOrNull;
+    ref.read(buehneProvider)
+      ..zeigen(
+        Auftritt(
+          ansage: t.startAnsage,
+          dauer: Dauer.auftrittMax,
+          standbild: 0.1,
+          bau: (_, lauf) => Startzahlen(
+            lauf,
+            beiZahl: () {
+              signale.geben(Signal.countdown);
+            },
+          ),
+        ),
+      )
+      ..zeigen(
+        Auftritt(
+          ansage:
+              '${t.startLos} ${team == null ? '' : t.startVersteckt(team.name)}',
+          beiBeginn: () => signale.geben(Signal.rundenstart),
+          bau: (context, lauf) => Moment(
+            lauf: lauf,
+            farbe: team?.zeichen.farbe(context) ?? Farben.of(context).akzent,
+            titel: t.startLos,
+            text: team == null ? null : t.startVersteckt(team.name),
+            team: team?.zeichen,
+          ),
+        ),
+      );
+  }
+
+  void _chatMelden(List<Nachricht> chat) {
+    final neu = ungelesen(
+      chat,
+      eigenesTeam(_live.stand.value),
+      ref.read(spielDatenProvider(widget.spiel)).value?.blockiert ?? const {},
+    );
+    final zahl = neu.team + neu.alle;
+    if (_ungelesen case final alt? when zahl > alt) {
+      ref.read(signalgeberProvider).geben(Signal.hinweis);
+    }
+    _ungelesen = zahl;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(chatProvider(widget.spiel), (_, neu) {
+      if (neu.value case final chat?) _chatMelden(chat);
+    });
+    ref.listen(ortungProvider.select((o) => o.lage), (_, _) {
+      final sicht = _live.stand.value.sicht;
+      if (sicht != null) _zoneMelden(sicht);
+    });
+    return const SizedBox.shrink();
+  }
+}
+
+/// „3, 2, 1“, one second each, with a tick for each number.
+class Startzahlen extends StatefulWidget {
+  const new(this.lauf, {required this.beiZahl, super.key});
+
+  final Animation<double> lauf;
+  final VoidCallback beiZahl;
+
+  @override
+  State<Startzahlen> createState() => _StartzahlenState();
+}
+
+class _StartzahlenState extends State<Startzahlen> {
+  int? _zahl;
+
+  int get _jetzt => 3 - (widget.lauf.value * 3).floor().clamp(0, 2);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.lauf.addListener(_weiter);
+    _weiter();
+  }
+
+  void _weiter() {
+    if (_zahl == _jetzt) return;
+    _zahl = _jetzt;
+    widget.beiZahl();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.lauf.removeListener(_weiter);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final farben = Farben.of(context);
+    final ruhig = bewegungReduziert(context);
+    return ColoredBox(
+      color: farben.tafel,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(Abstand.xxl),
+          child: TweenAnimationBuilder(
+            key: ValueKey(_zahl),
+            tween: Tween<double>(begin: ruhig ? 1 : 1.5, end: 1),
+            duration: Dauer.ruhig,
+            curve: Kurve.kommen,
+            builder: (_, groesse, kind) =>
+                Transform.scale(scale: groesse, child: kind),
+            child: Text(
+              '$_zahl',
+              textScaler: TextScaler.noScaling,
+              style: Schrift.gross.copyWith(
+                fontSize: 160,
+                color: farben.aufTafel,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

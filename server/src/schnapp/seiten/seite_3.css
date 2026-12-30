@@ -1,0 +1,37 @@
+/* Colours: docs/entwuerfe/farben.json */
+:root {
+  --grund: #fff; --flaeche: #eef1f5; --tinte: #12203a; --gedaempft: #4d5a70;
+  --akzent: #0b4fc4; --auf: #fff; --gefahr: #d3202f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --grund: #101827; --flaeche: #24324d; --tinte: #f3f6fb; --gedaempft: #b3bfd3;
+    --akzent: #7db1ff; --auf: #0b1424; --gefahr: #ff8a8a;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--grund); color: var(--tinte); font: 1rem/1.5 system-ui, sans-serif; }
+main { max-width: 34rem; margin: 0 auto; padding: 1.5rem 1.125rem 3rem; overflow-wrap: anywhere; }
+.marke { margin: 0; color: var(--akzent); font-weight: 800; }
+h1 { margin: .25rem 0 1rem; font-size: 1.9rem; line-height: 1.15; }
+h2 { margin: 1.75rem 0 .5rem; font-size: 1.25rem; line-height: 1.25; }
+ul, ol { padding-left: 1.25rem; }
+label { display: block; margin: .9rem 0 .25rem; font-weight: 600; }
+input, button { width: 100%; min-height: 3.25rem; border-radius: .5rem; font: inherit; }
+input { padding: .5rem .75rem; border: 2px solid var(--gedaempft); background: var(--grund); color: var(--tinte); }
+button { margin-top: .9rem; padding: .5rem 1rem; border: 2px solid var(--akzent); background: var(--akzent);
+  color: var(--auf); font-weight: 700; cursor: pointer; }
+a.knopf { display: flex; align-items: center; justify-content: center; min-height: 3.25rem; margin-top: .9rem;
+  padding: .5rem 1rem; border: 2px solid var(--akzent); border-radius: .5rem; background: var(--akzent);
+  color: var(--auf); font-weight: 700; text-align: center; text-decoration: none; }
+button.neben, a.knopf.neben { background: none; border-color: var(--gedaempft); color: var(--tinte); }
+button.text { border-color: transparent; background: none; color: var(--akzent); }
+button.gefahr { border-color: var(--gefahr); background: var(--gefahr); }
+button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 3px solid var(--akzent); outline-offset: 2px; }
+.oder { margin: 1rem 0 0; color: var(--gedaempft); }
+.klein { color: var(--gedaempft); font-size: .9rem; }
+#meldung:not(:empty) { margin-top: 1rem; padding: .75rem 1rem; border-radius: .75rem; background: var(--flaeche); font-weight: 600; }
+.code { display: block; margin: .25rem 0; font: 700 1.75rem/1.3 ui-monospace, monospace; letter-spacing: .08em; user-select: all; }
+.mehr { display: block; margin-top: .6rem; font-weight: 400; }
