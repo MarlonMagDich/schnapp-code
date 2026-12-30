@@ -162,6 +162,7 @@ def _eintraege(inhalt: bytes) -> Iterator[dict[str, Any]]:
 
 def _ganz(text: str, anfang: int, ende: int) -> None:
     """What is around the list has to be a complete answer: a connection may break right after the list."""
-    huelle = json.loads(text[:anfang] + text[ende:])
-    if not isinstance(huelle, dict) or huelle.get("all") != []:  # a second list would be another answer
+    # Objects as pairs: a dict would hide a second list, and with it another answer
+    huelle = json.loads(text[:anfang] + text[ende:], object_pairs_hook=tuple)
+    if not isinstance(huelle, tuple) or [wert for name, wert in huelle if name == "all"] != [[]]:
         raise ValueError("unexpected answer")

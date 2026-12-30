@@ -104,6 +104,8 @@ async def test_only_place_time_and_transport_leave_the_server():
         ),
         httpx.Response(200, content=b'[{"all":[]}]'),
         httpx.Response(200, content=b'{"all":[],"all":[{"place":{"lat":51,"lon":12},"duration":1,"k":1}]}'),
+        httpx.Response(200, content=b'{"all":[{"place":{"lat":51,"lon":12},"duration":1,"k":1}],"all":[]}'),
+        httpx.Response(200, content=b'{"all":[],"all":[]}'),
         httpx.Response(200, content=b'{"all":[{"place":{"lat":51}}]}'),
         httpx.Response(200, content=b'{"all":[{"place":{"lat":510,"lon":12},"duration":1,"k":1}]}'),
         httpx.Response(200, content=b'{"all":[{"place":{"lat":51,"lon":12},"duration":90,"k":1}]}'),
