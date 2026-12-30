@@ -251,7 +251,11 @@ class _Antwort extends StatelessWidget {
         children: [
           kopf,
           if (frage.fotoKennung != null)
-            FotoAntwort(spiel: spiel, frage: frage),
+            FotoAntwort(
+              spiel: spiel,
+              foto: frage.fotoKennung!,
+              name: t.fotoVon(frage.motivName(t)),
+            ),
         ],
       ),
     );

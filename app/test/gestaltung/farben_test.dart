@@ -46,6 +46,9 @@ void main() {
         },
         'aufAkzent': (f.aufAkzent, f.akzent),
         'aufTafel': (f.aufTafel, f.tafel),
+        'card time': (f.aufTeam, f.gut),
+        'card curse': (f.aufTeam, f.gefahr),
+        'card unknown': (f.aufTeam, f.gedaempft),
         for (final (i, team) in f.teams.indexed)
           'aufTeam $i': (f.aufTeam, team),
       };

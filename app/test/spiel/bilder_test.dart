@@ -10,6 +10,7 @@ import 'package:schnapp/karte/ort.dart';
 import 'package:schnapp/spiel/antworten_seite.dart';
 import 'package:schnapp/spiel/einladung_seite.dart';
 import 'package:schnapp/spiel/fragen_seite.dart';
+import 'package:schnapp/spiel/karten_seite.dart';
 import 'package:schnapp/spiel/neues_spiel_seite.dart';
 import 'package:schnapp/spiel/regeln.dart';
 import 'package:schnapp/spiel/regeln_seite.dart';
@@ -145,6 +146,82 @@ void main() {
         'orte': sucherOrte,
         'ortung': {'handy': 'k3', 'akku': 9, 'still': false},
       },
+    ),
+    'karten-hand': (
+      const SpielSeite(spiel),
+      1500,
+      {
+        ...runde(
+          versteckt: true,
+          laeuft: false,
+          mehr: {
+            'hand': [
+              'zeit10-3',
+              'veto-1',
+              'treppenfluch-2',
+              'umzug-1',
+              'zeit5-1',
+              'farbenfluch-1',
+            ],
+            'ziehungen': [
+              {
+                'nr': 2,
+                'karten': ['zeit5-4', 'tausch-1'],
+                'behalten': 1,
+              },
+            ],
+            'flueche': [fluch('schweigefluch', 't2', bis: 3000)],
+          },
+        ),
+        'orte': sucherOrte,
+      },
+    ),
+    'karten-wahl': (
+      const KartenSeite(spiel),
+      1300,
+      runde(
+        versteckt: true,
+        laeuft: false,
+        mehr: {
+          'hand': ['zeit10-3', 'veto-1'],
+          'handlimit': 2,
+          'ziehungen': [
+            {
+              'nr': 2,
+              'karten': ['zeit5-4', 'tausch-1', 'gaensefluch-1'],
+              'behalten': 1,
+            },
+          ],
+        },
+      ),
+    ),
+    'karten-fluch': (
+      const SpielSeite(spiel),
+      1500,
+      runde(
+        laeuft: false,
+        mehr: {
+          'flueche': [
+            fluch('treppenfluch', 't1', bis: 3000),
+            fluch('touristenfluch', 't1', nr: 2),
+          ],
+        },
+      ),
+    ),
+    'karten-umzug': (
+      const SpielSeite(spiel),
+      1000,
+      runde(
+        phase: 'verstecken',
+        umzug: true,
+        laeuft: false,
+        spielzeit: 1200,
+        mehr: {
+          'alte_zonen': [
+            {'lat': 47.66, 'lon': 9.17},
+          ],
+        },
+      ),
     ),
     'runde-sucher': (const SpielSeite(spiel), 1000, runde(laeuft: false)),
     'fragen-menue': (
@@ -289,6 +366,9 @@ void main() {
         if (felder != null) {
           u.begruesse(felder);
           await echt(tester);
+        }
+        if (name == 'karten-wahl') {
+          await tippe(tester, 'Kartentausch');
         }
         if (name == 'fragen-reichweite' || name == 'fragen-fahrplan') {
           await tippe(tester, 'Reichweite');

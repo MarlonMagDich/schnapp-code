@@ -18,7 +18,8 @@ from test_api import firebase, settings  # noqa: F401  (fixtures)
 from test_spiele import KREIS, Leute, leute  # noqa: F401
 
 from schnapp import hinweis
-from schnapp.reichweite import runden
+from schnapp.reichweite import erreichbar, runden
+from schnapp.spiel import karten
 
 FLUTTER = os.environ.get("SCHNAPP_FLUTTER", str(Path.home() / ".cache/flutter-3.47.5/flutter/bin"))
 APP = Path(__file__).parents[2] / "app"
@@ -43,6 +44,8 @@ async def test_two_phones_from_the_invitation_to_the_start(
         server(settings, firebase) as app,
         httpx.AsyncClient(base_url=f"http://127.0.0.1:{app.state.port}") as c,
     ):
+        # Every draw is the same curse, so that both phones know what comes
+        app.state.ablage._karten_aus = frozenset(karten.KARTEN) - {"touristenfluch"}
         leute = Leute(c, firebase, database)
         await leute.konto("mia")
         await leute.konto("ben", version=None)
@@ -94,7 +97,8 @@ async def test_two_phones_from_the_invitation_to_the_start(
                     app.state.ablage, "uhr", lambda: uhr() + timedelta(minutes=29, seconds=40)
                 )
                 # Slow walkers, or the small area would be in reach everywhere
-                monkeypatch.setattr(runden, "FUSS_M_MIN", 30)
+                for modul in (runden, erreichbar):
+                    monkeypatch.setattr(modul, "FUSS_M_MIN", 30)
                 app.state.reichweiten.dienst = Fahrplan()
                 (tmp_path / "fragen").touch()
                 for rolle in ROLLEN:
@@ -106,6 +110,8 @@ async def test_two_phones_from_the_invitation_to_the_start(
                     )
                 ]
                 assert antworten[0] == "nein" and "foto" in antworten[1] and antworten[2] == "gezeigt"
+                arten = [a for (a,) in leute.sql("SELECT kind FROM events ORDER BY seq")]
+                assert arten.index("fluch_verhaengt") < arten.index("fluch_beendet")
                 monkeypatch.setattr(hinweis, "VERSION", 2)
                 (tmp_path / "neue_fassung").touch()
                 for rolle in ROLLEN:

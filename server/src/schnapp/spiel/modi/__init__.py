@@ -19,6 +19,8 @@ class Modus:
     mit_zone: ClassVar[bool] = True
     # How long after the first claim other teams may still find; None: the first find ends the round
     fund_fenster: ClassVar[timedelta | None] = None
+    # Whether a curse hits every seeking team or one the hiders choose
+    fluch_trifft_alle: ClassVar[bool] = True
 
     def naechstes_team(self, z: Zustand) -> str | None:
         """Who hides next; None ends the game. Usual: everyone once per „Durchgang“, in order."""
@@ -28,6 +30,10 @@ class Modus:
     def sieht_antwort(self, z: Zustand, team: str, frage_von: str) -> bool:
         """Whether a seeking team sees the answer to the question of `frage_von`."""
         return True
+
+    def karten(self, z: Zustand, ziehen: int, behalten: int) -> tuple[int, int]:
+        """What the hiders draw and keep for one question, from the usual numbers of its kind (S-144)."""
+        return ziehen, behalten
 
 
 _MODI: dict[str, Modus] = {}

@@ -40,8 +40,9 @@ class Ablage:
         pool: AsyncConnectionPool,
         uhr: Uhr = serverzeit,
         gebiet: Callable[..., Gebiet] | None = None,
+        karten_aus: frozenset[str] = frozenset(),
     ):
-        self.pool, self.uhr, self._gebiet = pool, uhr, gebiet
+        self.pool, self.uhr, self._gebiet, self._karten_aus = pool, uhr, gebiet, karten_aus
         self._spiele: dict[UUID, Spiel] = {}
         self._sperren: WeakValueDictionary[UUID, asyncio.Lock] = WeakValueDictionary()
         # Told about stored events, in their order and before the next action of the same game
@@ -224,6 +225,7 @@ class Ablage:
             async for e in lesen(conn, spiel_id):
                 spiel.z.anwenden(e)
         spiel.fahrplan = self.fahrplan and self.fahrplan(spiel_id)
+        spiel.karten_aus = self._karten_aus
         return spiel
 
     async def _speichern(self, conn: AsyncConnection, spiel_id: UUID, spiel: Spiel) -> list[Ereignis]:

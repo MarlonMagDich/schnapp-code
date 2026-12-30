@@ -68,6 +68,20 @@ def _antwort(b: Blick, e: Ereignis) -> bool:
     return b.frage(e.daten["fuer"])
 
 
+def _verflucht(b: Blick, e: Ereignis) -> bool:
+    """Other seeking teams learn neither of the curse nor that a team was spared (S-140)."""
+    return b.verstecker or (b.team is not None and b.team == e.daten["fuer"])
+
+
+def _verfluchtes_team(b: Blick, e: Ereignis) -> bool:
+    return b.team is not None and b.team == e.daten["fuer"]
+
+
+def _nicht_wegen_treppen(b: Blick, e: Ereignis) -> bool:
+    """The hiders see that a curse is over, not that the team cannot climb stairs."""
+    return not b.verstecker or e.daten["grund"] != "ausgeschlossen"
+
+
 def _thermometer(b: Blick, e: Ereignis) -> bool:
     """A start is a place of the seekers: not even for other seekers (S-33)."""
     return b.verstecker or b.team == e.team
@@ -96,12 +110,12 @@ class Regel:
     echte_zeit: bool = False  # shows when it really happened instead of when it took effect
 
 
-ERGEBNIS = ("nr", "team", "ende", "versteckt_s", "gestanden_s", "finder", "regeln_version")
+ERGEBNIS = ("nr", "team", "ende", "versteckt_s", "gestanden_s", "zeitbonus_min", "finder", "regeln_version")
 # Fields of an answer that is more than a text: name and number of a place on the map, id of a photo
 ANTWORT: tuple[str, ...] = ("nr", "ort", "foto")
 PARAMETER = ("radius_m", "strecke_m", "reichweite_m", "ortsart", "motiv")
 KARTEN = ("faktor", "ziehen", "behalten")
-_TEXT, _ZAHL = Feld("String"), Feld("int")
+_TEXT, _ZAHL, _LISTE = Feld("String"), Feld("int"), Feld("List<String>")
 _TEAM, _SPIELER = {"team": _TEXT}, {"spieler": _TEXT}
 _BEIDE = _TEAM | _SPIELER
 
@@ -157,7 +171,6 @@ EREIGNISSE: dict[str, Regel] = {
     "endphase_begonnen": Regel(_endphase, {"team": None}),
     "endphase_vorbei": Regel(_endphase, {"team": None}),
     "versteck_gewechselt": _nur_verstecker(**_BEIDE),
-    "zone_gewechselt": _alle_sehen(team=None, spieler=Feld("String", _verstecker)),
     "thermometer_begonnen": Regel(_thermometer, {**_BEIDE}),
     "frage_gestellt": Regel(
         _frage,
@@ -183,10 +196,40 @@ EREIGNISSE: dict[str, Regel] = {
             "frueh": Feld("bool", _verstecker),
         },
     ),
-    # What seekers learn about a played card is decided with the cards (BA-14)
-    "karte_gezogen": _nur_verstecker(**_BEIDE, karte=_TEXT),
-    "karte_gespielt": _nur_verstecker(**_BEIDE, karte=_TEXT),
+    # Seekers learn only what a card does to them, never which cards the hiders have, draw or lose
+    "karten_gemischt": Regel(None, {"team": None, "stapel": None}),
+    "karten_gezogen": _nur_verstecker(**_TEAM, nr=_ZAHL, karten=_LISTE, behalten=_ZAHL),
+    "karten_gewaehlt": _nur_verstecker(**_BEIDE, nr=_ZAHL, karten=_LISTE, abgeworfen=_LISTE),
+    "karte_gespielt": _nur_verstecker(**_BEIDE, karte=_TEXT, weg=_LISTE, neu=_LISTE, platz=_ZAHL),
     "karte_abgeworfen": _nur_verstecker(**_BEIDE, karte=_TEXT),
+    "frage_vetiert": Regel(_antwort, {"team": None, "fuer": _TEXT, "nr": Feld("int", _verstecker)}),
+    "frage_verfallen": Regel(_antwort, {"team": None, "fuer": _TEXT, "nr": Feld("int", _verstecker)}),
+    "umzug_begonnen": _alle_sehen(**_TEAM, minuten=_ZAHL),
+    "fluch_verhaengt": Regel(
+        _verflucht,
+        {
+            "team": None,
+            "nr": _ZAHL,
+            "art": _TEXT,
+            "fuer": _TEXT,
+            "minuten": _ZAHL,
+            "sperrt": None,
+            "treppen": None,
+        },
+    ),
+    "fluch_beendet": Regel(
+        _verflucht,
+        {
+            "team": None,
+            "spieler": Feld("String", _verfluchtes_team),
+            "nr": _ZAHL,
+            "art": _TEXT,
+            "fuer": _TEXT,
+            "grund": Feld("String", _nicht_wegen_treppen),
+            "foto": Feld("Object", form=_antwort_teil),
+        },
+    ),
+    "treppen_gewaehlt": Regel(_eigenes_team, {"team": None, "spieler": _TEXT, "ohne": Feld("bool")}),
     "fund_gemeldet": Regel(_alle, {**_BEIDE}, echte_zeit=True),
     "fund_bestritten": _alle_sehen(**_BEIDE, von=_TEXT),
     "fund_verworfen": _alle_sehen(**_BEIDE, von=_TEXT),
@@ -345,6 +388,7 @@ def _antworten(b: Blick) -> list[dict[str, Any]]:
     return [
         _frage_teil(a.art, a.daten, a.ort)
         | {"team": a.team, "nummer": nummer, "antwort": _antwort_teil(a.antwort), "gueltig": a.gueltig}
+        | {"veto": a.veto}
         for nummer, a in antworten(b.z, b.team)
     ]
 
@@ -352,6 +396,27 @@ def _antworten(b: Blick) -> list[dict[str, Any]]:
 def _thermometer_starts(b: Blick) -> dict[str, Any]:
     starts = b.z.runde.thermometer
     return {t: _ort(ort) for t, ort in starts.items() if b.verstecker or t == b.team}
+
+
+def _ziehungen(b: Blick) -> list[dict[str, Any]]:
+    ziehungen = b.z.runde.ziehungen.values()
+    return [{"nr": x.nr, "karten": list(x.karten), "behalten": x.behalten} for x in ziehungen]
+
+
+def _flueche(b: Blick) -> list[dict[str, Any]]:
+    """Hiders see all, a seeking team only its own."""
+    return [
+        {"nr": f.nr, "art": f.art, "fuer": f.fuer, "bis_s": _s(f.bis), "sperrt": f.sperrt}
+        for f in b.z.runde.flueche.values()
+        if b.verstecker or b.team == f.fuer
+    ]
+
+
+def _beweise(b: Blick) -> list[dict[str, Any]]:
+    alle = b.z.runde.beweise
+    return [
+        {k: x[k] for k in ("nr", "art", "fuer", "foto")} for x in alle if b.verstecker or b.team == x["fuer"]
+    ]
 
 
 RUNDE: dict[str, Wert] = {
@@ -378,7 +443,15 @@ RUNDE: dict[str, Wert] = {
     "steht_seit_s": Wert("num?", lambda b: _s(b.z.runde.steht_seit), _verborgen),
     "gestanden_s": Wert("num", lambda b: _s(b.z.runde.gestanden), _verborgen),
     "sucher_in_zone": Wert("List<String>", lambda b: sorted(b.z.runde.in_zone), _verborgen),
+    # „Umzug“ gives the old zone away to everybody (S-138)
+    "umzug": Wert("bool", lambda b: b.z.runde.umzug_seit is not None),
+    "alte_zonen": Wert("List<dynamic>", lambda b: [_ort(o) for o in b.z.runde.alte_zonen]),
+    "umzug_dauer_s": Wert("num", lambda b: _s(b.z.runde.umzug_dauer)),
+    "flueche": Wert("List<dynamic>", _flueche),
+    "beweise": Wert("List<dynamic>", _beweise),
     "hand": Wert("List<String>", lambda b: list(b.z.runde.hand), _verborgen),
+    "handlimit": Wert("int", lambda b: b.z.regeln.handkarten + b.z.runde.hand_extra, _verborgen),
+    "ziehungen": Wert("List<dynamic>", _ziehungen, _verborgen),
 }
 
 
@@ -429,6 +502,8 @@ SICHT: dict[str, Wert] = {
     ),
     "orte": Wert("Map<String, dynamic>", _orte),
     "ortung": Wert("Map<String, dynamic>?", _ortung),
+    # Only about the own team, nobody else is told (S-140)
+    "ohne_treppen": Wert("bool", lambda b: b.team in b.z.teams and b.z.teams[b.team].ohne_treppen),
     "runde": Wert("Map<String, dynamic>?", _runde),
     "ergebnisse": Wert(
         "List<dynamic>", lambda b: [{k: r[k] for k in ERGEBNIS if k in r} for r in b.z.runden]
@@ -447,7 +522,11 @@ ZUSTAND: dict[str, str | None] = {
     **{
         f"Zustand.{n}": n
         for n in SICHT
-        if n not in {"spieluhr", "orte", "ortung", "ergebnisse", "eigener_standort_fehlt", "regeln_vorher"}
+        if n
+        not in {
+            *("spieluhr", "orte", "ortung", "ergebnisse", "eigener_standort_fehlt", "regeln_vorher"),
+            "ohne_treppen",
+        }
     },
     "Zustand.seq": None,  # gaps would tell about hidden events
     "Zustand.zeit": None,  # time of the last event, also of a hidden one
@@ -470,6 +549,7 @@ ZUSTAND: dict[str, str | None] = {
     "Team.akku": "ortung",
     "Team.gehoert": None,
     "Team.still": "ortung",
+    "Team.ohne_treppen": "ohne_treppen",
     "Spieler.team": "spieler",
     "Spieler.aktiv": "spieler",
     "Spieler.bereit": "spieler",
@@ -485,6 +565,8 @@ ZUSTAND: dict[str, str | None] = {
     "Runde.begonnen": None,
     "Runde.suche_seit": None,
     "Runde.umgezogen": None,
+    "Runde.umzug_seit": "runde.umzug",
+    "Runde.alte_zonen": "runde.alte_zonen",
     "Runde.tempo": None,
     "Runde.gefahren": None,
     "Runde.lagen": None,
@@ -508,6 +590,26 @@ ZUSTAND: dict[str, str | None] = {
     "Runde.thermometer": "runde.thermometer",
     "Runde.funde": "runde.funde",
     "Runde.hand": "runde.hand",
+    "Runde.hand_extra": "runde.handlimit",
+    "Runde.stapel": None,  # not even the hiders know what comes next
+    "Runde.abgelegt": None,
+    "Runde.gemischt": None,
+    "Runde.ziehungen": "runde.ziehungen",
+    "Runde.ziehungen_zahl": None,
+    "Runde.kopien": None,
+    "Runde.flueche": "runde.flueche",
+    "Runde.flueche_zahl": None,
+    "Runde.beweise": "runde.beweise",
+    "Runde.umzug_dauer": "runde.umzug_dauer_s",
+    "Ziehung.nr": "runde.ziehungen",
+    "Ziehung.karten": "runde.ziehungen",
+    "Ziehung.behalten": "runde.ziehungen",
+    "Fluch.nr": "runde.flueche",
+    "Fluch.art": "runde.flueche",
+    "Fluch.fuer": "runde.flueche",
+    "Fluch.bis": "runde.flueche",
+    "Fluch.sperrt": "runde.flueche",
+    "Fluch.treppen": None,
     "Frage.nr": "runde.fragen",
     "Frage.art": "runde.fragen",
     "Frage.faellig": "runde.fragen",
@@ -515,6 +617,7 @@ ZUSTAND: dict[str, str | None] = {
     "Frage.seit": None,
     "Frage.ort": "runde.fragen",  # only `ziel`
     "Frage.start": None,
+    "Frage.von": None,
     "Antwort.team": "runde.antworten",
     "Antwort.art": "runde.antworten",
     "Antwort.daten": "runde.antworten",
@@ -522,6 +625,7 @@ ZUSTAND: dict[str, str | None] = {
     "Antwort.ort": "runde.antworten",  # only `ziel`
     "Antwort.start": None,
     "Antwort.gueltig": "runde.antworten",
+    "Antwort.veto": "runde.antworten",
     "Fund.zeit": None,
     "Fund.spielzeit": "runde.funde",
     "Fund.eingang": "runde.funde",

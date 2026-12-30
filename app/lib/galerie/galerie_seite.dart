@@ -191,6 +191,7 @@ class _GalerieSeiteState extends ConsumerState<GalerieSeite> {
             ),
             const GalerieTeile(),
             const GalerieAugen(),
+            const GalerieKarten(),
             const GalerieZustaende(),
             const GalerieVerbindung(),
           ],

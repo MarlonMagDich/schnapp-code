@@ -9,6 +9,7 @@ Map<String, Object?> runde({
   Object? mitte = const {'lat': 47.66, 'lon': 9.17},
   double spielzeit = 2400,
   bool laeuft = true,
+  bool umzug = false,
   Map<String, Object?> mehr = const {},
 }) => {
   ...lobby(),
@@ -37,6 +38,11 @@ Map<String, Object?> runde({
     'antworten': <Object?>[],
     'thermometer': <String, Object?>{},
     'funde': <String, Object?>{},
+    'umzug': phase == 'verstecken' && umzug,
+    'umzug_dauer_s': 0,
+    'alte_zonen': <Object?>[],
+    'flueche': <Object?>[],
+    'beweise': <Object?>[],
     if (versteckt) ...{
       'mitte': mitte,
       'mitte_gesetzt': mitte != null,
@@ -46,6 +52,8 @@ Map<String, Object?> runde({
       'gestanden_s': 0,
       'sucher_in_zone': <String>[],
       'hand': <String>[],
+      'handlimit': 6,
+      'ziehungen': <Object?>[],
     },
     ...mehr,
   },
@@ -55,3 +63,11 @@ Map<String, Object?> runde({
 SpielUmgebung rundenUmgebung() => SpielUmgebung()
   ..spielserver.quittiert = true
   ..namen['k3'] = {'name': 'Kim', 'symbol': 'baum'};
+
+Map<String, Object?> fluch(String art, String fuer, {int nr = 1, num? bis}) => {
+  'nr': nr,
+  'art': art,
+  'fuer': fuer,
+  'bis_s': bis,
+  'sperrt': bis == null,
+};

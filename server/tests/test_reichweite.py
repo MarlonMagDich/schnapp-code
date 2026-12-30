@@ -380,7 +380,9 @@ def test_not_possible_and_free():
     grund(mit_fahrplan(partie(), grund="fahrplan_unvollstaendig"), "fahrplan_unvollstaendig")
     grund(mit_fahrplan(partie(verkehrsmittel=["bus", "auto"])), "reichweite_auto")
     p = mit_fahrplan(partie())
-    p.tue("zone_wechseln", "a1", ort=bei(1, 500))
+    p.spiele("umzug-1")
+    p.tue("hier_verstecken", "a1", ort=bei(1, 500))
+    p.warte(minutes=p.z.regeln.versteckzeit_min)
     grund(p, "reichweite_umzug")
     # Not asked for yet, or the centre lies where nobody could have been
     for fahrplan, code in (

@@ -5,6 +5,8 @@ import 'package:schnapp/galerie/galerie_teile.dart';
 import 'package:schnapp/gestaltung/bausteine/eingabe.dart';
 import 'package:schnapp/gestaltung/buehne.dart';
 import 'package:schnapp/gestaltung/masse.dart';
+import 'package:schnapp/spiel/fluch_teile.dart';
+import 'package:schnapp/spiel/karten.dart';
 
 import '../gestaltung/hilfe.dart';
 
@@ -82,6 +84,35 @@ void main() {
         'zustaende',
         text > 1 ? 2900 : 1900,
         seite(const Column(children: [GalerieAugen(), GalerieZustaende()])),
+      );
+    });
+
+    testWidgets('$name: cards', (tester) async {
+      await bild(
+        tester,
+        'karten',
+        text > 1 ? 9200 : 4000,
+        seite(const GalerieKarten()),
+      );
+    });
+
+    // Falling, turning; the end is `moment-fluch`
+    testWidgets('$name: curse on its way', (tester) async {
+      await bild(
+        tester,
+        'fluch-weg',
+        1000,
+        Column(
+          children: [
+            for (final t in [0.12, 0.25, 0.31])
+              Expanded(
+                child: FluchBild(
+                  lauf: AlwaysStoppedAnimation(t),
+                  karte: const Karte('treppenfluch-1'),
+                ),
+              ),
+          ],
+        ),
       );
     });
 

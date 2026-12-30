@@ -18,6 +18,7 @@ import 'package:schnapp/live/live_anbieter.dart';
 import 'package:schnapp/live/push_anmeldung.dart';
 import 'package:schnapp/live/speicher.dart';
 import 'package:schnapp/prototyp/geraet.dart';
+import 'package:schnapp/spiel/fluch_teile.dart';
 
 import '../gestaltung/hilfe.dart';
 import '../karte/hilfe.dart';
@@ -208,6 +209,25 @@ void reise(String rolle) {
       await tippe(tester, 'Foto aufnehmen');
       await tippe(tester, 'Foto senden');
       await seite('Foto ist da');
+      // Draw, keep a curse and play it; the proof comes back
+      await warte('reichweite_da');
+      final ziehen = find.textContaining('Karten ansehen');
+      await bis('the drawn cards', () => ziehen.evaluate().isNotEmpty);
+      await tester.tap(ziehen);
+      await seite('Neue Karten');
+      await tester.pump(const Duration(seconds: 2));
+      await tippe(tester, 'Touristenfluch');
+      await tippe(tester, '1 Karte behalten');
+      await bis(
+        'the next draw',
+        () => find.text('Keine behalten').evaluate().isNotEmpty,
+      );
+      await tester.tap(find.byType(BackButton));
+      await echt(tester);
+      await seite('Eure Karten');
+      await tippe(tester, 'Touristenfluch');
+      await tippe(tester, 'Ausspielen');
+      await seite('Beweisfotos');
     } else {
       geraet.ort = (47.665, 9.17);
       // Shorter than the hider's: the one who asks reports first what is missing
@@ -249,6 +269,18 @@ void reise(String rolle) {
       await tippe(tester, 'Reichweite');
       await tippe(tester, 'Reichweite fragen');
       await seite('Auf der Karte');
+      melde('reichweite_da');
+      await seite('Touristenfluch');
+      await bis('the end of the curse moment', () {
+        return find.byType(FluchBild).evaluate().isEmpty;
+      });
+      geraet.foto = File('${ordner.path}/beweis.png')..writeAsBytesSync(winzig);
+      await tippe(tester, 'Foto aufnehmen');
+      await tippe(tester, 'Foto senden');
+      await bis(
+        'the end of the curse',
+        () => find.text('Touristenfluch').evaluate().isEmpty,
+      );
     }
     geduld = const Duration(seconds: 90);
     melde('${rolle}_gefragt');

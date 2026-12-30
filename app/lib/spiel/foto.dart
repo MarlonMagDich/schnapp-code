@@ -11,19 +11,23 @@ import 'package:schnapp/konto/server.dart';
 import 'package:schnapp/live/leitung.dart';
 import 'package:schnapp/prototyp/geraet.dart';
 import 'package:schnapp/spiel/fragen.dart';
+import 'package:schnapp/spiel/karten.dart';
 
-/// The question a photo was taken for; a later one never gets it.
+/// The question a photo was taken for; a later one never gets it. With [fluch] it is the curse [nr] of the team
+/// [fuer] instead (S-141).
 class const FotoFrage({
   required final String spiel,
   required final String fuer,
   required final int runde,
   required final int nr,
+  final bool fluch = false,
 }) {
   factory vonJson(Map<String, Object?> j) => FotoFrage(
     spiel: j['spiel']! as String,
     fuer: j['fuer']! as String,
     runde: j['runde']! as int,
     nr: j['nr']! as int,
+    fluch: j['fluch'] == true,
   );
 
   Map<String, Object?> get json => {
@@ -31,14 +35,28 @@ class const FotoFrage({
     'fuer': fuer,
     'runde': runde,
     'nr': nr,
+    if (fluch) 'fluch': true,
   };
+
+  String pfad(String id) => fluch
+      ? '/v1/spiele/$spiel/fotos/fluch?runde=$runde&nr=$nr&id=$id'
+      : '/v1/spiele/$spiel/fotos?fuer=$fuer&runde=$runde&nr=$nr&id=$id';
+
+  /// Whether somebody still waits for this photo.
+  bool offen(Map<String, dynamic>? sicht) {
+    if (sicht?['nr'] != runde) return false;
+    return fluch
+        ? fluecheAus(sicht).any((f) => f.nr == nr && f.foto)
+        : offeneAus(sicht)[fuer]?.nr == nr;
+  }
 
   bool gleich(FotoFrage? f) =>
       f != null &&
       f.spiel == spiel &&
       f.fuer == fuer &&
       f.runde == runde &&
-      f.nr == nr;
+      f.nr == nr &&
+      f.fluch == fluch;
 }
 
 /// A photo on its way. [abgelehnt]: why the server did not take it, until the person has read it.
@@ -338,16 +356,10 @@ class FotoAusgang extends Notifier<List<WartendesFoto>> {
     String? grund;
     final datei = await _datei(f.id);
     if (datei.existsSync()) {
-      final q = f.frage;
       try {
         await ref
             .read(kontoProvider.notifier)
-            .bild(
-              'POST',
-              '/v1/spiele/${q.spiel}/fotos'
-                  '?fuer=${q.fuer}&runde=${q.runde}&nr=${q.nr}&id=${f.id}',
-              await datei.readAsBytes(),
-            );
+            .bild('POST', f.frage.pfad(f.id), await datei.readAsBytes());
       } on ServerFehler catch (fehler) {
         if (const {'zu_viele_anfragen', 'serverfehler'}.contains(fehler.code)) {
           throw const KeinNetz();

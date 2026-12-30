@@ -25,14 +25,17 @@ class const Spieluhr(final Duration _stand, final DateTime? _seit) {
       wert is num ? Duration(milliseconds: (wert * 1000).round()) : null;
 }
 
-/// How long the hiders are hidden. Without the times they stood outside, which only they themselves know of.
+/// How long the hiders are hidden. Without the times they stood outside, which only they themselves know of;
+/// everybody knows of the time an „Umzug“ took.
 Duration versteckzeit(SpielSicht sicht, DateTime jetzt) {
   final runde = sicht.runde;
   final ab = Spieluhr.sekunden(runde?['suche_ab_s']);
   if (runde == null || ab == null) return Duration.zero;
   final bis =
       Spieluhr.sekunden(runde['steht_seit_s']) ?? Spieluhr.von(sicht).um(jetzt);
-  final gestanden = Spieluhr.sekunden(runde['gestanden_s']) ?? Duration.zero;
+  final gestanden =
+      Spieluhr.sekunden(runde['gestanden_s'] ?? runde['umzug_dauer_s']) ??
+      Duration.zero;
   final zeit = bis - ab - gestanden;
   return zeit.isNegative ? Duration.zero : zeit;
 }

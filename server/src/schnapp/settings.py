@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from schnapp.spiel.karten import KARTEN, ZEIT
+
 
 class SettingsError(RuntimeError):
     """A required variable is missing or invalid. Never contains the value."""
@@ -28,6 +30,7 @@ class Settings:
     rate_per_address: int = 900
     rate_per_account: int = 240
     min_free_disk_mb: int = 500
+    cards_off: frozenset[str] = frozenset()  # kinds of cards nobody draws or plays any more
     # Services of others, exchangeable without a new app. None: switched off (`aus`)
     place_search_url: str | None = "https://nominatim.openstreetmap.org"
     overpass_urls: tuple[str, ...] = (
@@ -81,6 +84,11 @@ class Settings:
                 raise SettingsError(f"SCHNAPP_{name} must be one https address")
             return urls[0]
 
+        cards_off = frozenset(k.strip() for k in (text("CARDS_OFF") or "").split(",") if k.strip())
+        if unknown := cards_off - KARTEN.keys():
+            raise SettingsError(f"SCHNAPP_CARDS_OFF: unknown card {', '.join(sorted(unknown))}")
+        if not any(k.sorte == ZEIT and k.art not in cards_off for k in KARTEN.values()):
+            raise SettingsError("SCHNAPP_CARDS_OFF must leave a time bonus in the deck")
         account = None
         if (encoded := text("FIREBASE_SERVICE_ACCOUNT")) is not None:
             try:
@@ -104,6 +112,7 @@ class Settings:
             rate_per_address=number("RATE_PER_ADDRESS", cls.rate_per_address),
             rate_per_account=number("RATE_PER_ACCOUNT", cls.rate_per_account),
             min_free_disk_mb=number("MIN_FREE_DISK_MB", cls.min_free_disk_mb),
+            cards_off=cards_off,
             place_search_url=next(iter(addresses("PLACE_SEARCH_URL", (cls.place_search_url,))), None),
             overpass_urls=addresses("OVERPASS_URLS", cls.overpass_urls),
             timetable_url=next(iter(addresses("TIMETABLE_URL", (cls.timetable_url,))), None),

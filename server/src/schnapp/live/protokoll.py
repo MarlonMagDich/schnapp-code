@@ -111,6 +111,38 @@ class NachNotfall(_Streng):
     wie: Literal["weiter", "wiederholen", "beenden"] = "weiter"
 
 
+Kartenname = Annotated[str, StringConstraints(max_length=30, pattern=r"^[a-z0-9]+-k?[0-9]+$")]
+
+
+class Wahl(_Streng):
+    """`karten` stay, `abwerfen` leaves the hand to make room."""
+
+    nr: int = Field(ge=1)
+    karten: list[Kartenname] = Field(max_length=20)
+    abwerfen: list[Kartenname] = Field(default_factory=list, max_length=20)
+
+
+class EineKarte(_Streng):
+    karte: Kartenname
+
+
+class Ausspielen(_Streng):
+    """`fuer`: the asking team (`nr`: its question) or the cursed one; `karten`: others it is about."""
+
+    karte: Kartenname
+    fuer: Kennung | None = None
+    nr: int | None = Field(default=None, ge=1)
+    karten: list[Kartenname] = Field(default_factory=list, max_length=20)
+
+
+class EinFluch(_Streng):
+    nr: int = Field(ge=1)
+
+
+class OhneTreppen(_Streng):
+    ohne: bool
+
+
 class NeueNachricht(_Streng):
     an: Literal["alle", "team"]
     text: Annotated[str, StringConstraints(max_length=2000), AfterValidator(saeubern)]
@@ -136,6 +168,11 @@ AKTIONEN: dict[str, type[_Streng]] = {
     "thermometer_beginnen": Leer,
     "frage_stellen": NeueFrage,
     "antwort_senden": Fuer,
+    "karten_waehlen": Wahl,
+    "karte_spielen": Ausspielen,
+    "karte_abwerfen": EineKarte,
+    "fluch_aufheben": EinFluch,
+    "treppen_waehlen": OhneTreppen,
     "fund_melden": Leer,
     "fund_bestaetigen": Von,
     "fund_bestreiten": Von,
@@ -164,10 +201,7 @@ MIT_ORT = {
 # Actions of the engine that no phone may send, each with the reason
 GESPERRT = {
     "gastgeber_verbindung": "the server watches the connection itself",
-    "zone_wechseln": "only by playing the card (BA-14)",
-    "karte_ziehen": "the server has to draw the card first (BA-14)",
-    "karte_spielen": "cards have no effect yet (BA-14)",
-    "karte_abwerfen": "cards have no effect yet (BA-14)",
+    "fluch_loesen": "only with the photo, by its own request",
 }
 
 

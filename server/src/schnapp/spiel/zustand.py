@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+from schnapp.spiel import karten
 from schnapp.spiel.regeln import Regeln
 
 Ort = dict[str, Any]
@@ -63,6 +64,7 @@ class Team:
     akku: int | None = None  # of this phone in percent; None: unknown or charging
     gehoert: timedelta | None = None  # last sign of life of this phone, on the game clock
     still: bool = False
+    ohne_treppen: bool = False  # no curses that need stairs; nobody asks why (S-140)
 
 
 @dataclass
@@ -82,6 +84,7 @@ class Frage:
     seit: datetime
     ort: Ort | None = None  # of the asking team; None also when it has been deleted
     start: Ort | None = None  # of the thermometer
+    von: str | None = None  # player whose place `ort` is
 
 
 @dataclass
@@ -95,6 +98,26 @@ class Antwort:
     ort: Ort | None = None
     start: Ort | None = None
     gueltig: bool = True  # False: the zone has been changed since
+    veto: bool = False
+
+
+@dataclass
+class Ziehung:
+    """Cards the hiders have drawn and not yet chosen from."""
+
+    nr: int
+    karten: list[str]
+    behalten: int  # at most
+
+
+@dataclass
+class Fluch:
+    nr: int
+    art: str
+    fuer: str  # team
+    bis: timedelta | None  # on the game clock; None: until the photo is there
+    sperrt: bool  # no questions meanwhile
+    treppen: bool
 
 
 @dataclass
@@ -144,6 +167,9 @@ class Runde:
     suche_ab: timedelta | None = None
     suche_seit: datetime | None = None  # the same by the clock on the wall: trains run on in a pause
     umgezogen: bool = False  # the zone has been changed during the search
+    umzug_seit: timedelta | None = None  # looking for the new zone: the hiding clock stands (S-138)
+    umzug_dauer: timedelta = NULL  # of all that are over; everybody knows it, unlike `gestanden`
+    alte_zonen: list[Ort] = field(default_factory=list)  # centres given away by „Umzug“
     ausserhalb_seit: timedelta | None = None
     steht_seit: timedelta | None = None
     gestanden: timedelta = NULL
@@ -157,9 +183,31 @@ class Runde:
     funde: dict[str, Fund] = field(default_factory=dict)
     verworfen: dict[str, timedelta] = field(default_factory=dict)  # last claim of a team that fell away
     hand: list[str] = field(default_factory=list)
+    hand_extra: int = 0
+    gemischt: bool = False  # the deck of this round exists
+    stapel: list[str] = field(default_factory=list)  # the next card first
+    abgelegt: list[str] = field(default_factory=list)
+    ziehungen: dict[int, Ziehung] = field(default_factory=dict)
+    ziehungen_zahl: int = 0
+    kopien: int = 0
+    flueche: dict[int, Fluch] = field(default_factory=dict)
+    flueche_zahl: int = 0
+    beweise: list[dict[str, Any]] = field(default_factory=list)  # photos against curses: nr, art, fuer, foto
 
     def bestaetigt(self) -> dict[str, Fund]:
         return {t: f for t, f in self.funde.items() if f.stand == "bestaetigt"}
+
+    def fluch_sperrt(self, team: str) -> Fluch | None:
+        """A curse that forbids this team to ask; one that lasts for a time first."""
+        sperren = [f for f in self.flueche.values() if f.fuer == team and f.sperrt]
+        return min(sperren, key=lambda f: f.bis is None, default=None)
+
+    def uhr_steht_seit(self) -> timedelta | None:
+        """Since when the hiding clock stands."""
+        return self.steht_seit if self.umzug_seit is None else self.umzug_seit
+
+    def ablegen(self, karten_: list[str]) -> None:
+        self.abgelegt += [k for k in karten_ if not karten.ist_kopie(k)]
 
     def offene_funde(self) -> dict[str, Fund]:
         return {t: f for t, f in self.funde.items() if f.stand != "bestaetigt"}
@@ -214,7 +262,7 @@ class Zustand:
     def versteckt_damals(self, spielzeit: timedelta) -> timedelta:
         """Hiding clock when the game clock showed `spielzeit`."""
         r = self.runde
-        offen = [] if r.steht_seit is None else [(r.steht_seit, self.spielzeit())]
+        offen = [] if r.uhr_steht_seit() is None else [(r.uhr_steht_seit(), self.spielzeit())]
         stand = sum((max(NULL, min(bis, spielzeit) - ab) for ab, bis in r.standzeiten + offen), NULL)
         return max(NULL, spielzeit - r.suche_ab - stand)
 
@@ -223,7 +271,7 @@ class Zustand:
         r = self.runde
         if r is None or r.suche_ab is None:
             return NULL
-        bis = self.spielzeit_um(zeit or self.zeit) if r.steht_seit is None else r.steht_seit
+        bis = self.spielzeit_um(zeit or self.zeit) if r.uhr_steht_seit() is None else r.uhr_steht_seit()
         return bis - r.suche_ab - r.gestanden
 
     def runden_von(self, team: str) -> int:
@@ -370,6 +418,7 @@ def _team_ausgeschieden(z: Zustand, e: Ereignis) -> None:
         z.runde.fragen.pop(e.team, None)
         z.runde.thermometer.pop(e.team, None)
         z.runde.in_zone.discard(e.team)
+        z.runde.flueche = {nr: f for nr, f in z.runde.flueche.items() if f.fuer != e.team}
         if e.team in z.runde.offene_funde():
             del z.runde.funde[e.team]
         z._streit_pruefen()
@@ -481,18 +530,6 @@ def _mitte_gesetzt(z: Zustand, e: Ereignis) -> None:
             z._loesen(KEIN_STANDORT)
 
 
-@_bei("zone_gewechselt")
-def _zone_gewechselt(z: Zustand, e: Ereignis) -> None:
-    """What was answered or asked is about the old zone (S-113)."""
-    _zone_betreten(z, e)
-    z.runde.mitte, z.runde.umgezogen = e.ort, True
-    z.runde.in_zone.clear()
-    z.runde.lagen.clear()
-    z.runde.fragen.clear()
-    for antwort in z.runde.antworten:
-        antwort.gueltig = False
-
-
 @_bei("versteckzeit_verlaengert")
 def _versteckzeit_verlaengert(z: Zustand, e: Ereignis) -> None:
     z.runde.verlaengert = True
@@ -501,8 +538,17 @@ def _versteckzeit_verlaengert(z: Zustand, e: Ereignis) -> None:
 
 @_bei("suche_begonnen")
 def _suche_begonnen(z: Zustand, e: Ereignis) -> None:
-    z.runde.suche_ab, z.runde.suche_seit = z.spielzeit(), z.zeit
+    r, jetzt = z.runde, z.spielzeit()
     z.phase = SUCHEN
+    if r.umzug_seit is None:
+        r.suche_ab, r.suche_seit = jetzt, z.zeit
+        return
+    r.gestanden += jetzt - r.umzug_seit
+    r.umzug_dauer += jetzt - r.umzug_seit
+    r.standzeiten.append((r.umzug_seit, jetzt))
+    r.umzug_seit = None
+    if r.ausserhalb_seit is not None:  # leaving counts from the search on (S-52)
+        r.ausserhalb_seit = jetzt
 
 
 @_bei("zone_verlassen")
@@ -556,7 +602,9 @@ def _frage_gestellt(z: Zustand, e: Ereignis) -> None:
     daten = {"foto": e.daten.get("antwort") is None, **e.daten}
     z.runde.fragen_zahl = e.daten["nr"]
     start = z.runde.thermometer.pop(e.team, None) if e.daten["art"] == "thermometer" else None
-    z.runde.fragen[e.team] = Frage(e.daten["nr"], e.daten["art"], faellig, daten, z.zeit, e.ort, start)
+    z.runde.fragen[e.team] = Frage(
+        e.daten["nr"], e.daten["art"], faellig, daten, z.zeit, e.ort, start, e.spieler
+    )
 
 
 @_bei("antwort_gesendet")
@@ -567,14 +615,102 @@ def _antwort_gesendet(z: Zustand, e: Ereignis) -> None:
         z.fotos[antwort["foto"]] = (z.runde.team, e.daten["fuer"])
 
 
-@_bei("karte_gezogen")
-def _karte_gezogen(z: Zustand, e: Ereignis) -> None:
-    z.runde.hand.append(e.daten["karte"])
+@_bei("frage_vetiert")
+def _frage_vetiert(z: Zustand, e: Ereignis) -> None:
+    f = z.runde.fragen.pop(e.daten["fuer"])
+    z.runde.antworten.append(Antwort(e.daten["fuer"], f.art, f.daten, None, f.ort, f.start, veto=True))
 
 
-@_bei("karte_gespielt", "karte_abgeworfen")
-def _karte_weg(z: Zustand, e: Ereignis) -> None:
+@_bei("frage_verfallen")
+def _frage_verfallen(z: Zustand, e: Ereignis) -> None:
+    del z.runde.fragen[e.daten["fuer"]]
+
+
+@_bei("karten_gemischt")
+def _karten_gemischt(z: Zustand, e: Ereignis) -> None:
+    """The whole order stands in the history, so a changed deck never changes a running game."""
+    z.runde.gemischt, z.runde.stapel, z.runde.abgelegt = True, list(e.daten["stapel"]), []
+
+
+@_bei("karten_gezogen")
+def _karten_gezogen(z: Zustand, e: Ereignis) -> None:
+    r, gezogen = z.runde, e.daten["karten"]
+    r.stapel = [k for k in r.stapel if k not in gezogen]
+    r.ziehungen_zahl = e.daten["nr"]
+    r.ziehungen[e.daten["nr"]] = Ziehung(e.daten["nr"], list(gezogen), e.daten["behalten"])
+
+
+@_bei("karten_gewaehlt")
+def _karten_gewaehlt(z: Zustand, e: Ereignis) -> None:
+    r = z.runde
+    ziehung, behalten, weg = r.ziehungen.pop(e.daten["nr"]), e.daten["karten"], e.daten["abgeworfen"]
+    r.ablegen([k for k in ziehung.karten if k not in behalten] + weg)
+    r.hand = [k for k in r.hand if k not in weg] + behalten
+
+
+@_bei("karte_gespielt")
+def _karte_gespielt(z: Zustand, e: Ereignis) -> None:
+    """`weg`: other cards handed in with it, `neu`: a copy, `platz`: more room on the hand."""
+    r, weg = z.runde, [e.daten["karte"], *e.daten.get("weg", ())]
+    r.ablegen(weg)
+    r.hand = [k for k in r.hand if k not in weg] + list(e.daten.get("neu", ()))
+    r.kopien += len(e.daten.get("neu", ()))
+    r.hand_extra += e.daten.get("platz", 0)
+
+
+@_bei("karte_abgeworfen")
+def _karte_abgeworfen(z: Zustand, e: Ereignis) -> None:
     z.runde.hand.remove(e.daten["karte"])
+    z.runde.ablegen([e.daten["karte"]])
+
+
+@_bei("umzug_begonnen")
+def _umzug_begonnen(z: Zustand, e: Ereignis) -> None:
+    """Hiding time once more, but the hiding clock stands. What was answered or asked is about the old zone
+    (S-113, S-138)."""
+    r, jetzt = z.runde, z.spielzeit()
+    _zone_betreten(z, e)
+    if e.ort is not None:
+        r.alte_zonen.append(e.ort)
+    r.umgezogen, r.umzug_seit = True, jetzt
+    r.versteck_ende = jetzt + timedelta(minutes=e.daten["minuten"])
+    r.mitte, r.mitte_gesetzt, r.mitte_statt_ort = None, False, False
+    r.verlaengert, r.im_verkehrsmittel, r.gefahren, r.tempo = False, False, False, None
+    r.in_zone.clear()
+    r.lagen.clear()
+    r.fragen.clear()
+    for antwort in r.antworten:
+        antwort.gueltig = False
+    for ziehung in r.ziehungen.values():
+        r.ablegen(ziehung.karten)
+    r.ziehungen.clear()
+    z.phase = VERSTECKEN
+    z.abschnitt_ab = z.zeit  # what happened before is about the old zone (S-94)
+
+
+@_bei("fluch_verhaengt")
+def _fluch_verhaengt(z: Zustand, e: Ereignis) -> None:
+    """The same curse again begins when the first one is over (S-139)."""
+    r, d = z.runde, e.daten
+    r.flueche_zahl, bis = d["nr"], None
+    if d.get("minuten") is not None:
+        gleiche = [f.bis for f in r.flueche.values() if (f.fuer, f.art) == (d["fuer"], d["art"]) and f.bis]
+        bis = max(gleiche, default=z.spielzeit()) + timedelta(minutes=d["minuten"])
+    r.flueche[d["nr"]] = Fluch(d["nr"], d["art"], d["fuer"], bis, d["sperrt"], d["treppen"])
+
+
+@_bei("fluch_beendet")
+def _fluch_beendet(z: Zustand, e: Ereignis) -> None:
+    fluch = z.runde.flueche.pop(e.daten["nr"])
+    if (foto := e.daten.get("foto")) is not None:
+        z.fotos[foto["foto"]] = (z.runde.team, fluch.fuer)
+        beweis = {"nr": fluch.nr, "art": fluch.art, "fuer": fluch.fuer, "foto": foto["foto"]}
+        z.runde.beweise.append(beweis)
+
+
+@_bei("treppen_gewaehlt")
+def _treppen_gewaehlt(z: Zustand, e: Ereignis) -> None:
+    z.teams[e.team].ohne_treppen = e.daten["ohne"]
 
 
 @_bei("fund_gemeldet")

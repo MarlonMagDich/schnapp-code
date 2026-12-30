@@ -21,20 +21,26 @@ ROLLEN = ("verstecker", "sucher", "ohne_team")
 
 # Written down a second time on purpose: a change of the filter has to be made here as well
 NIEMAND = {"standort", "notfall_standort", "standort_fehlt", "gastgeber_weg", "gastgeber_da"}
+NIEMAND |= {"karten_gemischt"}
 NUR_VERSTECKER = {
     *("verkehrsmittel", "mitte_gesetzt", "versteck_gewechselt"),
     *("zone_verlassen", "zone_betreten", "versteckzeit_steht", "sucher_in_zone", "sucher_aus_zone"),
-    *("karte_gezogen", "karte_gespielt", "karte_abgeworfen"),
+    *("karten_gezogen", "karten_gewaehlt", "karte_gespielt", "karte_abgeworfen"),
 }
-EIGENES_TEAM = {"ortung_still", "ortungshandy_gewechselt"}
+EIGENES_TEAM = {"ortung_still", "ortungshandy_gewechselt", "treppen_gewaehlt"}
 NACH_REGEL = {"endphase_begonnen", "endphase_vorbei"}
-FRAGEN = {"frage_gestellt", "antwort_gesendet"}
+FRAGEN = {"frage_gestellt", "antwort_gesendet", "frage_vetiert", "frage_verfallen"}
+FLUECHE = {"fluch_verhaengt", "fluch_beendet"}
 FELDER_DER_SUCHER = {
     "versteckzeit_verlaengert": set(),
     "endphase_begonnen": set(),
     "endphase_vorbei": set(),
     "suche_begonnen": {"team"},
-    "zone_gewechselt": set(),
+    "umzug_begonnen": {"team", "minuten"},
+    "frage_vetiert": {"fuer"},
+    "frage_verfallen": {"fuer"},
+    "fluch_verhaengt": {"nr", "art", "fuer", "minuten"},
+    "fluch_beendet": {"nr", "art", "fuer", "grund", "foto", "spieler"},
     "frage_gestellt": {"team", "spieler", "art", "minuten", "foto", "parameter", *s.KARTEN},
     "antwort_gesendet": {"fuer", "antwort"},
     "fund_gemeldet": {"team", "spieler"},
@@ -103,7 +109,18 @@ def test_every_field_of_an_answer_is_decided(monkeypatch):
 
 
 def test_every_field_of_the_state_is_decided():
-    klassen = (zs.Zustand, zs.Team, zs.Spieler, zs.Runde, zs.Frage, zs.Antwort, zs.Fund, zs.Notfall)
+    klassen = (
+        zs.Zustand,
+        zs.Team,
+        zs.Spieler,
+        zs.Runde,
+        zs.Frage,
+        zs.Antwort,
+        zs.Fund,
+        zs.Notfall,
+        zs.Ziehung,
+        zs.Fluch,
+    )
     assert {f"{k.__name__}.{f.name}" for k in klassen for f in fields(k)} == set(s.ZUSTAND)
     namen = {*s.SICHT, *(f"runde.{n}" for n in s.RUNDE)}
     assert {n for n in s.ZUSTAND.values() if n} == namen
@@ -152,13 +169,17 @@ def _pruefe(z, e, r, team, n):
         return
     if e.art in EIGENES_TEAM:
         assert (n is not None) == (team is not None and team == e.team), ort
-        assert n is None or set(n["daten"]) <= {"spieler"}
+        assert n is None or set(n["daten"]) <= {"spieler", "ohne"}
     elif e.art in NACH_REGEL and r != "verstecker":
         assert (n is not None) == z.regeln.endphase_fuer_sucher, ort
     elif e.art in FRAGEN and r != "verstecker":
         von = e.team if e.art == "frage_gestellt" else e.daten["fuer"]
         darf = team is not None and (z.modus == "klassisch" or team == von)
         assert (n is not None) == darf, ort
+    elif e.art in FLUECHE:
+        assert (n is not None) == (r == "verstecker" or team == e.daten["fuer"]), ort
+        if r == "verstecker":  # never that somebody cannot climb stairs
+            assert "ausgeschlossen" not in n["daten"].values() and "spieler" not in n["daten"]
     elif e.art == "thermometer_begonnen" and r != "verstecker":
         assert (n is not None) == (team == e.team), ort
     else:
@@ -178,7 +199,7 @@ def test_no_place_of_the_hiders_reaches_a_seeker():
         for e in verlauf:
             strom.anwenden(e)
             z = strom.z
-            if e.ort and e.art == "runde_begonnen":
+            if e.ort and e.art in ("runde_begonnen", "umzug_begonnen"):
                 startpunkte.add(e.ort["lat"])
             elif e.ort and e.team:
                 geheim[e.ort["lat"]] = e.team
@@ -280,6 +301,10 @@ def um(minute, was, wer="a1", /, **daten):
     return lambda p, m: p.tue(was, wer, **daten) if m == minute else None
 
 
+def gib_um(minute, *karten):
+    return lambda p, m: p.gib(*karten) if m == minute else None
+
+
 def lage_um(minute, team, drin):
     return lambda p, m: p.lage(team, drin) if m == minute else None
 
@@ -296,9 +321,12 @@ def alles(*taten):
         um(28, "hier_verstecken", ort=HIER),
         alles(um(3, "hier_verstecken", ort=HIER), um(20, "hier_verstecken", ort=DORT)),
         alles(um(5, "verkehrsmittel", drin=True), um(25, "verkehrsmittel", drin=False)),
-        alles(um(35, "versteck_wechseln", ort=DORT), um(36, "karte_ziehen", karte="x")),
+        alles(um(35, "versteck_wechseln", ort=DORT), gib_um(36, "veto-1")),
         lambda p, m: p.tue("standort", "a1", ort=DORT | {"lat": DORT["lat"] + 0.001}),
-        alles(um(36, "karte_ziehen", karte="x"), um(37, "karte_spielen", karte="x")),
+        alles(gib_um(36, "tasche-1", "veto-1"), um(37, "karte_spielen", karte="tasche-1")),
+        alles(gib_um(36, "zeit10-1"), um(37, "karte_abwerfen", karte="zeit10-1")),
+        um(36, "treppen_waehlen", ohne=True),
+        um(36, "treppen_waehlen", "c1", ohne=True),
     ],
 )
 def test_secret_actions_leave_no_trace(heimlich, modus):

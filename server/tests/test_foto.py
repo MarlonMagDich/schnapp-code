@@ -263,3 +263,45 @@ async def test_catalogue_and_areas(partie):  # noqa: F811
         for spiel in (p.spiel, uuid.uuid4()):
             antwort = await p.frage("GET", f"/v1/spiele/{spiel}/{ziel}", "u3")
             assert (antwort.status_code, antwort.json()["fehler"]) == (403, "nicht_dabei")
+
+
+async def test_photo_against_a_curse(partie):  # noqa: F811
+    p = partie
+    await p.suchen()
+    ablage = p.app.state.ablage
+    spiel = ablage._spiele[p.spiel]
+    jetzt = ablage.uhr()
+    # The hiders get the card as if they had drawn it
+    async with ablage.sperre(p.spiel), ablage.pool.connection() as conn, conn.transaction():
+        spiel._jetzt = (jetzt,) * 3
+        spiel._mischen()
+        for art, daten in (
+            ("karten_gezogen", {"nr": 1, "karten": ["baumfluch-1"], "behalten": 1}),
+            ("karten_gewaehlt", {"nr": 1, "karten": ["baumfluch-1"], "abgeworfen": []}),
+        ):
+            spiel._melde(art, team=spiel.z.runde.team, daten=daten)
+        neu = await ablage._speichern(conn, p.spiel, spiel)
+    ablage.beobachter(p.spiel, neu)
+    assert (await p.a.tue("karte_spielen", karte="baumfluch-1"))["ok"]
+    await p.b.bis(lambda: p.b.sicht["runde"]["flueche"])
+    assert (await p.b.tue("frage_stellen", art="foto", parameter={"motiv": "baum"}))["fehler"] == "fluch_foto"
+    pfad = f"/v1/spiele/{p.spiel}/fotos/fluch"
+    params = {"runde": 1, "nr": 1, "id": str(uuid.uuid4())}
+
+    async def senden(uid="u2", **mehr):
+        inhalt = bild() + (b"x" * 70_000 if mehr.pop("gross", False) else b"")
+        return await p.frage("POST", pfad, uid, params=params | mehr, content=inhalt)
+
+    for uid, mehr in (("u1", {}), ("u2", {"nr": 2}), ("u2", {"runde": 2})):
+        antwort = await senden(uid, **mehr)
+        assert (antwort.status_code, antwort.json()["fehler"]) == (409, "kein_fluch")
+    fremd(p)
+    assert (await senden("u3")).json()["fehler"] == "nicht_dabei"
+    assert (await senden(gross=True)).status_code == 204  # larger than other requests may be
+    assert (await senden()).status_code == 204  # again after a lost answer
+    await p.a.bis(lambda: "fluch_beendet" in p.a.arten())
+    [ende] = [e["daten"] for e in p.a.liste if e["art"] == "fluch_beendet"]
+    assert dateien(p) == [f"{ende['foto']['foto']}.jpg"]
+    antwort = await p.frage("GET", f"/v1/spiele/{p.spiel}/fotos/{ende['foto']['foto']}", "u1")
+    assert antwort.status_code == 200
+    assert (await p.b.tue("frage_stellen", art="foto", parameter={"motiv": "baum"}))["ok"]

@@ -329,9 +329,11 @@ def test_change_of_the_zone():
     frage(p, "radar", bei(OST, 100), "c1", radius_m=500)
     assert flaechen(p, "b")["gesamt"]
     neu = bei(OST, 6000)
+    assert p.spiele("umzug-1") == ["karte_gespielt", "umzug_begonnen"]
     with abgelehnt("ort_nicht_erlaubt"):
-        p.tue("zone_wechseln", "a1", ort=bei(OST, 20_000))
-    assert p.tue("zone_wechseln", "a1", ort=neu) == ["zone_gewechselt", "endphase_vorbei"]
+        p.tue("hier_verstecken", "a1", ort=bei(OST, 20_000))
+    p.tue("hier_verstecken", "a1", ort=neu)
+    assert p.warte(minutes=p.z.regeln.versteckzeit_min) == ["suche_begonnen"]
     r = sichtbar.sicht(p.z, "b")["runde"]
     assert (r["fragen"], [a["gueltig"] for a in r["antworten"]], list(r["thermometer"])) == (
         {},

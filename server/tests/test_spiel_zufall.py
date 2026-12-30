@@ -24,6 +24,8 @@ def zufaellige_aktion(w, p):
         return "spiel_starten", z.gastgeber, {"ort": HIER, "zufall": w.random()}
     if zs.PAUSE in z.stopps and w.random() < 0.3:
         return "fortsetzen", z.gastgeber, {}
+    if zs.NOTFALL in z.stopps and w.random() < 0.15:
+        return "notfall_standort", w.choice([s for s in z.spieler if z.dabei(s)]), {"ort": DORT}
     if zs.NOTFALL in z.stopps and w.random() < 0.5:
         wie = w.choice(["weiter"] * 6 + ["wiederholen"] * 3 + ["beenden"])
         return "notfall_zustimmen", w.choice(z.mitglieder(w.choice(z.aktive_teams()))), {"wie": wie}
@@ -42,6 +44,8 @@ def zufaellige_aktion(w, p):
                 ("fund_entscheiden", z.gastgeber, {"von": von, "gefunden": w.random() < 0.5}),
             ]
         )
+    if z.phase in zs.SUCHPHASEN and w.random() < 0.35 and (karte := _karten(w, z.runde, z.aktive_teams())):
+        return karte[0], w.choice(z.mitglieder(karte[2] if len(karte) > 2 else z.runde.team)), karte[1]
     if z.phase == zs.WECHSEL and w.random() < (0.1 if len(z.aktive_teams()) > 2 else 0.03):
         return "verlassen", w.choice(z.mitglieder(z.naechstes_team)), {}
     art, wer = w.choice(list(aktionsarten().items()))
@@ -74,16 +78,45 @@ def zufaellige_aktion(w, p):
         "fuer": w.choice(offen or teams),
         "von": w.choice(teams),
         "gefunden": w.random() < 0.5,
-        "karte": w.choice(hand if hand and art != "karte_ziehen" else [f"k{w.randrange(8)}"]),
+        "karte": w.choice(hand or ["veto-1"]),
+        "karten": w.sample(hand, min(len(hand), w.randrange(3))),
+        "nr": w.randrange(1, 9),
+        "ohne": w.random() < 0.3,
+        "foto": FOTO,
         "von_team": w.choice(teams) if wer == "system" else None,
         "ort": w.choice([HIER, DORT, None]),
         "akku": w.choice([None, 80, 9]),
         "vor": w.choice([0, 0, 0, 5, 400, -30]),
     }
+    if art == "antwort_senden":
+        del daten["nr"]
     if art == "frage_stellen":
         daten |= {"art": w.choice(["radar", "thermometer", "foto"])}
         daten = {k: daten[k] for k in ("art", "ort", "vor")}
     return art, spieler, daten
+
+
+def _karten(w, r, teams):
+    """Something sensible with cards: action, data and who does it, if it is not the hiders."""
+    moeglich = [("karten_waehlen", x) for x in r.ziehungen.values()]
+    moeglich += [("karte_spielen", k) for k in r.hand if not k.startswith("zeit")]
+    moeglich += [("fluch", f) for f in r.flueche.values()]
+    if not moeglich:
+        return None
+    was, x = w.choice(moeglich)
+    if was == "karten_waehlen":
+        behalten = w.sample(x.karten, w.randint(0, x.behalten))
+        weg = w.sample(r.hand, min(len(r.hand), w.choice([0, len(behalten)])))
+        return was, {"nr": x.nr, "karten": behalten, "abwerfen": weg}
+    if was == "karte_spielen":
+        andere = [k for k in r.hand if k != x]
+        fuer = w.choice(list(r.fragen) or [t for t in teams if t != r.team])
+        return was, {"karte": x, "fuer": fuer, "karten": w.sample(andere, min(len(andere), 1))}
+    if x.bis is None and w.random() < 0.7:
+        return "fluch_loesen", {"nr": x.nr, "foto": FOTO}, x.fuer
+    if x.treppen and w.random() < 0.5:
+        return "treppen_waehlen", {"ohne": True}, x.fuer
+    return "fluch_aufheben", {"nr": x.nr}
 
 
 def ein_lauf(seed, gelungen):
@@ -92,10 +125,15 @@ def ein_lauf(seed, gelungen):
     modus = w.choice(["klassisch", "versus"])
     start = START + timedelta(hours=w.randrange(6))
     p = Partie("abcd"[: w.randint(3, 4)], modus, start=start, durchgaenge=w.choice([1, 1, 2, 3]), **werte)
-    p.spiel.ortung_ueberwachen = w.random() < 0.25
+    p.spiel.ortung_ueberwachen, p.spiel.zufall = w.random() < 0.25, random.Random(seed)
     for _ in range(SCHRITTE):
         if w.random() < 0.4:
             p.warte(seconds=w.choice([1, 30, 60, 121, 300, 900, 900, 5400 if w.random() < 0.3 else 60]))
+        r = p.z.runde
+        platz = p.z.phase in zs.SUCHPHASEN and p.z.laeuft() and len(r.hand) < p.z.regeln.handkarten
+        if platz and w.random() < 0.1:  # rare cards as often as the others
+            selten = w.choice(["umzug", "wuerfel", "veto", "doppelt", "tausch", "tasche", "treppenfluch"])
+            p.gib(*[k for k in r.stapel if k.startswith(selten)][:1])
         art, spieler, daten = zufaellige_aktion(w, p)
         p.warte(seconds=0)
         vorher, seq = deepcopy(p.z), p.z.seq

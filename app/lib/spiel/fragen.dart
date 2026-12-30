@@ -55,6 +55,9 @@ class const Frage(final Map<String, dynamic> _json) {
   int get nummer => (_json['nummer'] as num?)?.toInt() ?? 0;
   bool get gueltig => _json['gueltig'] != false;
 
+  /// The hiders played „Veto“ instead of answering.
+  bool get veto => _json['veto'] == true;
+
   String? get fotoKennung => switch (antwort) {
     {'foto': final String foto} => foto,
     _ => null,
@@ -95,13 +98,14 @@ class const Frage(final Map<String, dynamic> _json) {
     {'ort': final String ort} => ort,
     {'foto': _} => t.antwortWort('foto'),
     final String a => t.antwortWort(a),
-    null => t.antwortWort('keins'),
+    null => t.antwortWort(veto ? 'veto' : 'keins'),
     _ => t.antwortWort(''),
   };
 
   /// What the answer means, true for both sides.
   String sinn(Texte t) {
     if (!gueltig) return t.sinnUngueltig;
+    if (veto) return t.sinnVeto;
     return switch ((art, antwort)) {
       (FragenArt.radar, 'ja') => t.sinnRadarJa(entfernungText(t, radius)),
       (FragenArt.radar, 'nein') => t.sinnRadarNein(entfernungText(t, radius)),

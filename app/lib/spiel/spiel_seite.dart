@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:schnapp/gestaltung/bausteine/blatt.dart';
+import 'package:schnapp/gestaltung/bausteine/eingabe.dart';
 import 'package:schnapp/gestaltung/bausteine/flaeche.dart';
 import 'package:schnapp/gestaltung/bausteine/knopf.dart';
 import 'package:schnapp/gestaltung/bausteine/seite.dart';
@@ -316,6 +317,21 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
             ich != null &&
             (lobby || sicht.phase == 'wechsel' && ich.team == null),
       ),
+      if (ich?.team != null) ...[
+        const SizedBox(height: Abstand.m),
+        ZeilenGruppe(
+          zeilen: [
+            SchalterZeile(
+              t.treppenTitel,
+              untertitel: t.treppenText,
+              an: sicht.ohneTreppen,
+              onChanged: (an) => unawaited(
+                _live.tun(AktionArt.treppenWaehlen, daten: {'ohne': an}),
+              ),
+            ),
+          ],
+        ),
+      ],
       if (lobby && teams.length < mindestens) ...[
         const SizedBox(height: Abstand.m),
         Text(

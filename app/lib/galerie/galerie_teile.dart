@@ -19,6 +19,9 @@ import 'package:schnapp/live/live_verbindung.dart';
 import 'package:schnapp/live/schnittstelle.g.dart';
 import 'package:schnapp/live/speicher.dart';
 import 'package:schnapp/live/verbindungs_anzeige.dart';
+import 'package:schnapp/spiel/fluch_teile.dart';
+import 'package:schnapp/spiel/karten.dart';
+import 'package:schnapp/spiel/karten_bild.dart';
 
 /// A big moment to try out; the real ones come with their views.
 class Probe {
@@ -30,6 +33,7 @@ class Probe {
     this.text,
     this.auge, {
     this.team,
+    this.karte,
   });
 
   final String name;
@@ -40,17 +44,27 @@ class Probe {
   final AugenArt auge;
   final Team? team;
 
-  Auftritt auftritt(VoidCallback beiBeginn) =>
-      Auftritt(ansage: '$titel $text', beiBeginn: beiBeginn, bau: bauen);
+  /// A curse has its own picture instead of [Moment].
+  final Karte? karte;
 
-  Widget bauen(BuildContext context, Animation<double> lauf) => Moment(
-    lauf: lauf,
-    farbe: farbe(Farben.of(context)),
-    titel: titel,
-    text: text,
-    team: team,
-    auge: auge,
+  Auftritt auftritt(VoidCallback beiBeginn) => Auftritt(
+    ansage: '$titel $text',
+    dauer: karte == null ? Dauer.auftritt : Dauer.auftrittMax,
+    beiBeginn: beiBeginn,
+    bau: bauen,
   );
+
+  Widget bauen(BuildContext context, Animation<double> lauf) => switch (karte) {
+    final karte? => FluchBild(lauf: lauf, karte: karte),
+    null => Moment(
+      lauf: lauf,
+      farbe: farbe(Farben.of(context)),
+      titel: titel,
+      text: text,
+      team: team,
+      auge: auge,
+    ),
+  };
 }
 
 final proben = [
@@ -66,10 +80,11 @@ final proben = [
   Probe(
     'Fluch',
     Signal.fluch,
-    (f) => f.teams[4],
-    'Verflucht!',
-    'Geht die nächsten 10 Minuten nur rückwärts.',
+    (f) => f.gefahr,
+    'Ein Fluch!',
+    'Treppenfluch',
     AugenArt.blinzeln,
+    karte: const Karte('treppenfluch-1'),
   ),
   Probe(
     'Endphase',
@@ -349,6 +364,35 @@ class GalerieAugen extends StatelessWidget {
             ),
         ],
       ),
+    ],
+  );
+}
+
+/// The whole deck: small for the hand, large to read, and the back.
+class GalerieKarten extends StatelessWidget {
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Abschnitt('Karten'),
+      Wrap(
+        spacing: Abstand.s,
+        runSpacing: Abstand.s,
+        children: [
+          for (final art in kartenArten.keys) KartenBild(Karte(art)),
+          const SizedBox(
+            width: KartenBild.breite,
+            height: KartenBild.hoehe,
+            child: KartenRuecken(),
+          ),
+        ],
+      ),
+      for (final art in kartenArten.keys) ...[
+        const SizedBox(height: Abstand.s),
+        KartenTafel(Karte(art), gewaehlt: art == 'veto' ? true : null),
+      ],
     ],
   );
 }

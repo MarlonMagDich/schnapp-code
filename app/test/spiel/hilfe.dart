@@ -70,6 +70,7 @@ Map<String, Object?> lobby({
   'ende_grund': null,
   'stopps': <String>[],
   'eigener_standort_fehlt': false,
+  'ohne_treppen': false,
   'notfall': null,
   'spieluhr': {'laeuft': false},
   'orte': <String, Object?>{},

@@ -128,13 +128,75 @@ class EingehendeFrage extends ConsumerStatefulWidget {
 
 class _EingehendeFrageState extends ConsumerState<EingehendeFrage> {
   bool _gesendet = false;
+
+  Future<void> _senden() async {
+    setState(() => _gesendet = true);
+    await widget.live.tun(
+      AktionArt.antwortSenden,
+      daten: {'fuer': widget.adresse.fuer},
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Texte.of(context);
+    return FragenKarte(
+      frage: widget.frage,
+      oben: t.eingangTitel(widget.team),
+      titel: widget.frage.satz(t),
+      kinder: widget.frage.foto
+          ? [
+              Text(t.eingangFotoBis),
+              widget.uhr,
+              FotoKnopf(
+                adresse: widget.adresse,
+                live: widget.live,
+                gesperrt: widget.gesperrt,
+              ),
+            ]
+          : [
+              Text(
+                t.eingangAntwort(widget.frage.wort(t)),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              Text(t.eingangVonSelbst),
+              widget.uhr,
+              Knopf(
+                t.eingangSenden,
+                laedt: _gesendet,
+                onPressed: widget.gesperrt ? null : () => unawaited(_senden()),
+              ),
+            ],
+    );
+  }
+}
+
+/// Opens the camera, shows the photo before it leaves, and says when it is on its way. Also finds the photo
+/// taken just before Android ended the app.
+class FotoKnopf extends ConsumerStatefulWidget {
+  const new({
+    required this.adresse,
+    required this.live,
+    required this.gesperrt,
+    super.key,
+  });
+
+  final FotoFrage adresse;
+  final LiveVerbindung live;
+  final bool gesperrt;
+
+  @override
+  ConsumerState<FotoKnopf> createState() => _FotoKnopfState();
+}
+
+class _FotoKnopfState extends ConsumerState<FotoKnopf> {
   bool _kamera = false;
   String? _fehler;
 
   @override
   void initState() {
     super.initState();
-    if (widget.frage.foto) unawaited(_nachNeustart());
+    unawaited(_nachNeustart());
   }
 
   Future<void> _nachNeustart() async {
@@ -151,14 +213,6 @@ class _EingehendeFrageState extends ConsumerState<EingehendeFrage> {
     }
     if (foto == null) return;
     await (mounted ? _pruefen(foto) : ausgang.verwerfen(foto));
-  }
-
-  Future<void> _senden() async {
-    setState(() => _gesendet = true);
-    await widget.live.tun(
-      AktionArt.antwortSenden,
-      daten: {'fuer': widget.adresse.fuer},
-    );
   }
 
   Future<void> _aufnehmen() async {
@@ -212,45 +266,23 @@ class _EingehendeFrageState extends ConsumerState<EingehendeFrage> {
   @override
   Widget build(BuildContext context) {
     final t = Texte.of(context);
-    final unterwegs =
-        widget.frage.foto &&
-        ref
-            .watch(fotoAusgangProvider)
-            .any((f) => f.abgelehnt == null && f.frage.gleich(widget.adresse));
-    return FragenKarte(
-      frage: widget.frage,
-      oben: t.eingangTitel(widget.team),
-      titel: widget.frage.satz(t),
-      kinder: widget.frage.foto
-          ? [
-              Text(t.eingangFotoBis),
-              widget.uhr,
-              Meldung(_fehler),
-              if (unterwegs)
-                Meldung(t.fotoUnterwegs, fehler: false)
-              else
-                Knopf(
-                  t.fotoAufnehmen,
-                  icon: Icons.photo_camera,
-                  laedt: _kamera,
-                  onPressed: widget.gesperrt
-                      ? null
-                      : () => unawaited(_aufnehmen()),
-                ),
-            ]
-          : [
-              Text(
-                t.eingangAntwort(widget.frage.wort(t)),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              Text(t.eingangVonSelbst),
-              widget.uhr,
-              Knopf(
-                t.eingangSenden,
-                laedt: _gesendet,
-                onPressed: widget.gesperrt ? null : () => unawaited(_senden()),
-              ),
-            ],
+    final unterwegs = ref
+        .watch(fotoAusgangProvider)
+        .any((f) => f.abgelehnt == null && f.frage.gleich(widget.adresse));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Meldung(_fehler),
+        if (unterwegs)
+          Meldung(t.fotoUnterwegs, fehler: false)
+        else
+          Knopf(
+            t.fotoAufnehmen,
+            icon: Icons.photo_camera,
+            laedt: _kamera,
+            onPressed: widget.gesperrt ? null : () => unawaited(_aufnehmen()),
+          ),
+      ],
     );
   }
 }
@@ -276,10 +308,7 @@ class FotoPruefen extends StatelessWidget {
     return ValueListenableBuilder(
       valueListenable: live.stand,
       builder: (context, stand, _) {
-        final runde = stand.sicht?.runde;
-        final offen =
-            runde?['nr'] == adresse.runde &&
-            offeneAus(runde)[adresse.fuer]?.nr == adresse.nr;
+        final offen = adresse.offen(stand.sicht?.runde);
         return Seite(
           titel: t.fotoTitel,
           unten: [
@@ -297,7 +326,7 @@ class FotoPruefen extends StatelessWidget {
             ],
           ],
           kinder: [
-            if (!offen) Meldung(t.fotoVorbei),
+            if (!offen) Meldung(adresse.fluch ? t.fluchVorbei : t.fotoVorbei),
             ConstrainedBox(
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(context).height * 0.55,
@@ -350,15 +379,25 @@ class FotoAbsagen extends ConsumerWidget {
 
 /// A photo that came as an answer; a tap shows it large.
 class FotoAntwort extends ConsumerWidget {
-  const new({required this.spiel, required this.frage, super.key});
+  const new({
+    required this.spiel,
+    required this.foto,
+    required this.name,
+    super.key,
+  });
 
   final String spiel;
-  final Frage frage;
+
+  /// Id of the photo.
+  final String foto;
+
+  /// What it shows, for the screen reader.
+  final String name;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Texte.of(context);
-    final wo = (spiel: spiel, foto: frage.fotoKennung!);
+    final wo = (spiel: spiel, foto: this.foto);
     final foto = ref.watch(fotoProvider(wo));
     final bytes = foto.value;
     if (bytes == null) {
@@ -380,7 +419,6 @@ class FotoAntwort extends ConsumerWidget {
               child: Center(child: CircularProgressIndicator()),
             );
     }
-    final name = t.fotoVon(frage.motivName(t));
     Widget bild(BoxFit fit) => Image.memory(
       bytes,
       fit: fit,

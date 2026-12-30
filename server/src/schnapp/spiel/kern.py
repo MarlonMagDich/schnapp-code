@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 from schnapp.geo.ebene import Ebene
 from schnapp.geo.kugel import entfernung_m
 from schnapp.reichweite.erreichbar import Erreichbar
-from schnapp.spiel import fragen, modi
+from schnapp.spiel import fragen, karten, modi
 from schnapp.spiel import zustand as zs
 from schnapp.spiel.fehler import TEXTE, Abgelehnt
 from schnapp.spiel.regeln import Regeln, lies_regeln, pruefe_gebiet
@@ -40,6 +40,7 @@ TEMPO_GENAU_M, TEMPO_ABSTAND = 50, (timedelta(seconds=10), timedelta(minutes=2))
 GASTGEBER_FRIST = timedelta(minutes=10)
 ENTSCHEID_FRIST = timedelta(minutes=5)
 MINDESTREST = timedelta(hours=1)
+UMZUG_MINDESTENS_MIN = 5
 # A colour always brings its symbol (D-29); the app draws the same pairs (`teams.dart`)
 SYMBOL_ZU_FARBE = {"rot": "kreis", "blau": "quadrat", "gruen": "dreieck", "gelb": "stern", "lila": "kreuz"}
 
@@ -130,6 +131,7 @@ class _Regelung:
 
 _AKTIONEN: dict[str, _Regelung] = {}
 _IM_SPIEL = (*zs.RUNDENPHASEN, zs.WECHSEL)
+_MIT_FLUCH = (zs.VERSTECKEN, *zs.SUCHPHASEN)  # curses go on during an „Umzug“
 # Possible while the clock stands, but not in an emergency: there everything stops (S-85)
 _NICHT_IM_NOTFALL = {
     "fund_bestaetigen",
@@ -177,6 +179,9 @@ class Spiel:
         self.z = zustand or Zustand()
         self.gebiet = gebiet
         self.fahrplan: Fahrplan | None = None
+        self.karten_aus: frozenset[str] = frozenset()  # switched off in the configuration
+        # Whatever chance decides stands in the history afterwards; tests put in one they can repeat
+        self.zufall: random.Random = random.SystemRandom()
         self.neu: list[Ereignis] = []
         self._jetzt: tuple[datetime, datetime, datetime] | None = None  # happened, received, takes effect
         self._aktion_id: UUID | None = None
@@ -336,13 +341,17 @@ class Spiel:
         if z.phase == zs.VERSTECKEN:
             frueher = r.verlaengert and (r.mitte_gesetzt or not r.im_verkehrsmittel)
             bei(z.spielzeit() if frueher else r.versteck_ende, 2, self._versteckzeit_vorbei)
-        if r.suche_ab is not None and r.ausserhalb_seit is not None and r.steht_seit is None:
+        draussen = r.ausserhalb_seit is not None and r.uhr_steht_seit() is None
+        if r.suche_ab is not None and draussen:
             bei(max(r.ausserhalb_seit, r.suche_ab) + ZONE_FRIST, 3, self._versteckzeit_steht)
         if self.ortung_ueberwachen:
             for team in z.aktive_teams():
                 self._stille(team, bei)
         for team, frage in r.fragen.items():
             bei(frage.faellig, 4, lambda team=team: self._antworten(team, frueh=False))
+        for fluch in r.flueche.values():
+            if fluch.bis is not None:
+                bei(fluch.bis, 8, lambda nr=fluch.nr: self._fluch_vorbei(nr, "zeit"))
         if z.phase == zs.GEFUNDEN and not r.offene_funde():
             erster = min(f.eingang for f in r.bestaetigt().values())
             bei(erster + self.modus.fund_fenster, 5, self._runde_beenden)
@@ -415,6 +424,8 @@ class Spiel:
         antwort = frage.daten.get("antwort") if antwort is None else antwort
         daten = {"fuer": fuer, "nr": frage.nr, "antwort": antwort, "frueh": frueh}
         self._melde("antwort_gesendet", team=self.z.runde.team, spieler=spieler, daten=daten)
+        if antwort is not None:
+            self._ziehen(frage.daten["ziehen"], frage.daten["behalten"])
 
     def _endphase_pruefen(self) -> None:
         z = self.z
@@ -438,7 +449,7 @@ class Spiel:
             # Versus refused later claims on arrival; Klassisch ends with the first confirmation (S-63)
             finder = sorted(funde)
         gestanden = r.gestanden + (
-            z.spielzeit_um(zeit) - r.steht_seit if r.steht_seit is not None else zs.NULL
+            zs.NULL if (seit := r.uhr_steht_seit()) is None else z.spielzeit_um(zeit) - seit
         )
         ergebnis = {
             "nr": r.nr,
@@ -449,6 +460,7 @@ class Spiel:
             "finder": finder,
             "in_zone": sorted(r.in_zone),
             "hand": list(r.hand),
+            "zeitbonus_min": karten.zeitbonus_min(r.hand),
             "regeln_version": r.regeln_version,
         }
         # The running round still counts for its team here
@@ -812,19 +824,32 @@ class Spiel:
     def _frage_stellen(self, a: Aktion, team: str) -> None:
         """`daten`: art and parameter (S-100). The answer is worked out here, only from the centre (S-31)."""
         self._zone_noetig()
-        r, regeln, lage = self.z.runde, self.z.regeln, self.lage(team)
+        r, lage = self.z.runde, self.lage(team)
         if team in r.fragen:
             raise Abgelehnt("frage_offen")
         frage, parameter = fragen.frage(a.daten["art"]), dict(a.daten.get("parameter") or {})
         frage.pruefen(lage, parameter)
-        faktor = self.faktor(team, frage.art, parameter)
+        if (fluch := r.fluch_sperrt(team)) is not None:
+            raise Abgelehnt("fluch_foto" if fluch.bis is None else "fluch_sperrt")
         if self._verbraucht(frage):
             raise Abgelehnt("schon_gefragt")
         ort = frage.vorbereiten(lage, parameter, a.ort)
         if r.mitte is None:  # somebody who left the game deleted the own places
             raise Abgelehnt("frage_unmoeglich")
+        self._stellen(team, a.spieler, frage, parameter, ort, frage.antwort(lage, parameter, ort, r.mitte))
+
+    def _stellen(
+        self,
+        team: str,
+        spieler: str | None,
+        frage: fragen.Frage,
+        parameter: dict[str, Any],
+        ort: Ort | None,
+        antwort: Any,
+    ) -> None:
+        regeln, kosten = self.z.regeln, self._kosten(team, frage, parameter)
         daten = {
-            "nr": r.fragen_zahl + 1,
+            "nr": self.z.runde.fragen_zahl + 1,
             "art": frage.art,
             "parameter": parameter,
             "minuten": 0
@@ -833,12 +858,17 @@ class Spiel:
             if frage.foto
             else regeln.antwortzeit_min,
             "foto": frage.foto,
-            "faktor": faktor,
-            "ziehen": frage.ziehen * faktor,
-            "behalten": frage.behalten * faktor,
-            "antwort": frage.antwort(lage, parameter, ort, r.mitte),
+            **kosten,
+            "antwort": antwort,
         }
-        self._melde("frage_gestellt", team=team, spieler=a.spieler, daten=daten, ort=ort)
+        self._melde("frage_gestellt", team=team, spieler=spieler, daten=daten, ort=ort)
+
+    def _kosten(self, team: str | None, frage: fragen.Frage, parameter: dict[str, Any]) -> dict[str, int]:
+        """What the hiders draw and keep for it (S-102, S-103, S-144)."""
+        r = self.z.runde
+        faktor = self.faktor(team, frage.art, parameter) if r and team and not self._verbraucht(frage) else 1
+        ziehen, behalten = self.modus.karten(self.z, frage.ziehen, frage.behalten)
+        return {"faktor": faktor, "ziehen": ziehen * faktor, "behalten": behalten * faktor}
 
     def lage(self, team: str | None = None, start: Ort | None = None) -> fragen.Lage:
         """What questions depend on; `start` of a thermometer that is over, else that of `team`."""
@@ -894,10 +924,11 @@ class Spiel:
         )
 
     def _gestellt(self) -> list[tuple[str, str, dict[str, Any]]]:
-        """Team, kind and data of every question of this round that is open or was answered."""
+        """Team, kind and data of every question of this round that is open, was answered or met a veto."""
         r = self.z.runde
         offen = [(t, f.art, f.daten) for t, f in r.fragen.items()]
-        return offen + [(x.team, x.art, x.daten) for x in r.antworten if x.gueltig and x.antwort is not None]
+        zaehlt = [x for x in r.antworten if x.gueltig and (x.antwort is not None or x.veto)]
+        return offen + [(x.team, x.art, x.daten) for x in zaehlt]
 
     def _verbraucht(self, frage: fragen.Frage) -> bool:
         """Only once per round, whichever team asked, also where teams do not share answers (S-115)."""
@@ -918,20 +949,19 @@ class Spiel:
             allgemein = "uhr_steht"
         elif team in r.fragen:
             allgemein = "frage_offen"
+        elif (fluch := r.fluch_sperrt(team)) is not None:
+            allgemein = "fluch_foto" if fluch.bis is None else "fluch_sperrt"
         lage, katalog = self.lage(team), []
         for frage in fragen.alle():
             varianten = []
             for parameter, grund in frage.varianten(lage):
                 grund = allgemein or grund
-                faktor = self.faktor(team, frage.art, parameter) if r and team else 1
                 if self._verbraucht(frage):
-                    grund, faktor = allgemein or "schon_gefragt", 1
+                    grund = allgemein or "schon_gefragt"
                 varianten.append(
                     {
                         "parameter": parameter,
-                        "faktor": faktor,
-                        "ziehen": frage.ziehen * faktor,
-                        "behalten": frage.behalten * faktor,
+                        **self._kosten(team, frage, parameter),
                         "grund": grund,
                         "meldung": grund and TEXTE[grund],
                     }
@@ -956,14 +986,6 @@ class Spiel:
         self._melde("thermometer_begonnen", team=team, spieler=a.spieler, ort=a.ort)
 
     @_aktion("verstecker", zs.SUCHPHASEN, laufend=True, abschnitt=True)
-    def _zone_wechseln(self, a: Aktion, team: str) -> None:
-        """`ort`: new centre (S-113). The card „Umzug“ leads here (BA-14)."""
-        self._zone_noetig()
-        self._ort_erlaubt(a.ort)
-        self._melde("zone_gewechselt", team=team, spieler=a.spieler, ort=a.ort)
-        self._endphase_pruefen()
-
-    @_aktion("verstecker", zs.SUCHPHASEN, laufend=True, abschnitt=True)
     def _antwort_senden(self, a: Aktion, _: str) -> None:
         """`daten.fuer`: asking team; `daten.antwort` only where the hiders deliver it (photo, S-31).
         `daten.runde` and `daten.nr` of the question, if given: no other one of this team is answered."""
@@ -978,24 +1000,204 @@ class Spiel:
             raise Abgelehnt("foto_fehlt")
         self._antworten(a.daten["fuer"], frueh=True, spieler=a.spieler, antwort=antwort)
 
-    @_aktion("verstecker", zs.SUCHPHASEN, laufend=True, abschnitt=True)
-    def _karte_ziehen(self, a: Aktion, team: str) -> None:
-        if len(self.z.runde.hand) >= self.z.regeln.handkarten:
-            raise Abgelehnt("hand_voll")
-        self._karte("karte_gezogen", a, team)
+    # --- cards ---
+
+    def handlimit(self) -> int:
+        return self.z.regeln.handkarten + self.z.runde.hand_extra
+
+    def _ziehen(self, zahl: int, behalten: int) -> None:
+        """The hiders draw; what they keep they choose afterwards (S-131, S-132)."""
+        r = self.z.runde
+        if not r.gemischt or (len(r.stapel) < zahl and r.abgelegt):
+            self._mischen()
+        gezogen = r.stapel[:zahl]
+        if gezogen:
+            daten = {"nr": r.ziehungen_zahl + 1, "karten": gezogen, "behalten": min(behalten, len(gezogen))}
+            self._melde("karten_gezogen", team=r.team, daten=daten)
+
+    def _mischen(self) -> None:
+        """A new deck with the first draw of the round, later the discarded cards below the rest."""
+        r, neu = self.z.runde, list(self.z.runde.abgelegt)
+        if not r.gemischt:
+            sucher = [t for t in self.z.aktive_teams() if t != r.team]
+            ohne_treppen = all(self.z.teams[t].ohne_treppen for t in sucher)
+            neu = karten.stapel(self.z.regeln, ohne_treppen=ohne_treppen, aus=self.karten_aus)
+        self.zufall.shuffle(neu)
+        self._melde("karten_gemischt", team=r.team, daten={"stapel": [*r.stapel, *neu]})
+
+    def _karten_frei(self) -> None:
+        """Whoever has been claimed as found neither plays nor chooses until that is settled (S-133)."""
+        if self.z.runde.offene_funde():
+            raise Abgelehnt("fund_offen")
 
     @_aktion("verstecker", zs.SUCHPHASEN, laufend=True, abschnitt=True)
-    def _karte_spielen(self, a: Aktion, team: str) -> None:
-        self._karte("karte_gespielt", a, team)
+    def _karten_waehlen(self, a: Aktion, team: str) -> None:
+        """`daten`: nr of the draw, `karten` to keep, `abwerfen` from the hand to make room."""
+        self._karten_frei()
+        r, nehmen, weg = self.z.runde, list(a.daten["karten"]), list(a.daten.get("abwerfen") or ())
+        ziehung = r.ziehungen.get(a.daten["nr"])
+        if ziehung is None:
+            raise Abgelehnt("keine_ziehung")
+        if len(set(nehmen)) != len(nehmen) or not set(nehmen) <= set(ziehung.karten):
+            raise Abgelehnt("karte_fehlt")
+        if len(set(weg)) != len(weg) or not set(weg) <= set(r.hand):
+            raise Abgelehnt("karte_fehlt")
+        if len(nehmen) > ziehung.behalten:
+            raise Abgelehnt("zu_viele_karten")
+        if len(r.hand) - len(weg) + len(nehmen) > self.handlimit():
+            raise Abgelehnt("hand_voll")
+        daten = {"nr": ziehung.nr, "karten": nehmen, "abgeworfen": weg}
+        self._melde("karten_gewaehlt", team=team, spieler=a.spieler, daten=daten)
 
     @_aktion("verstecker", zs.SUCHPHASEN, laufend=True, abschnitt=True)
     def _karte_abwerfen(self, a: Aktion, team: str) -> None:
-        self._karte("karte_abgeworfen", a, team)
-
-    def _karte(self, art: str, a: Aktion, team: str) -> None:
-        if art != "karte_gezogen" and a.daten["karte"] not in self.z.runde.hand:
+        self._karten_frei()
+        if a.daten["karte"] not in self.z.runde.hand:
             raise Abgelehnt("karte_fehlt")
-        self._melde(art, team=team, spieler=a.spieler, daten={"karte": a.daten["karte"]})
+        self._melde("karte_abgeworfen", team=team, spieler=a.spieler, daten={"karte": a.daten["karte"]})
+
+    @_aktion("verstecker", zs.SUCHPHASEN, laufend=True, abschnitt=True)
+    def _karte_spielen(self, a: Aktion, team: str) -> None:
+        """`daten`: karte, and what the card needs: `fuer` (asking or cursed team), `karten` (others from the
+        hand)."""
+        self._karten_frei()
+        name = a.daten["karte"]
+        if name not in self.z.runde.hand:
+            raise Abgelehnt("karte_fehlt")
+        karte = karten.karte(name)
+        if karte is None or karte.art in self.karten_aus:
+            raise Abgelehnt("karte_aus")
+        if karte.sorte == karten.ZEIT:
+            raise Abgelehnt("karte_bleibt")
+        tun = self._fluch if karte.sorte == karten.FLUCH else getattr(self, f"_spiele_{karte.art}")
+        tun(a, team, karte)
+
+    def _gespielt(self, a: Aktion, team: str, **daten: Any) -> None:
+        daten = {"karte": a.daten["karte"], **daten}
+        self._melde("karte_gespielt", team=team, spieler=a.spieler, daten=daten)
+
+    def _offene_frage(self, a: Aktion) -> tuple[str, zs.Frage]:
+        fuer = a.daten.get("fuer")
+        frage = self.z.runde.fragen.get(fuer)
+        if frage is None or a.daten.get("nr") not in (None, frage.nr):
+            raise Abgelehnt("keine_frage")
+        self._nach(frage.seit)
+        return fuer, frage
+
+    def _andere_karten(self, a: Aktion, hoechstens: int) -> list[str]:
+        andere = list(a.daten.get("karten") or ())
+        if not 1 <= len(andere) <= hoechstens or len(set(andere)) != len(andere):
+            raise Abgelehnt("karten_waehlen")
+        if a.daten["karte"] in andere or not set(andere) <= set(self.z.runde.hand):
+            raise Abgelehnt("karte_fehlt")
+        return andere
+
+    def _spiele_veto(self, a: Aktion, team: str, _: karten.Karte) -> None:
+        fuer, frage = self._offene_frage(a)
+        self._gespielt(a, team)
+        self._melde("frage_vetiert", team=team, daten={"fuer": fuer, "nr": frage.nr})
+
+    def _spiele_wuerfel(self, a: Aktion, team: str, _: karten.Karte) -> None:
+        fuer, alt = self._offene_frage(a)
+        andere = self._andere_frage(fuer, alt)
+        self._gespielt(a, team)
+        self._melde("frage_verfallen", team=team, daten={"fuer": fuer, "nr": alt.nr})
+        frage, parameter, ort, antwort = andere
+        # Under the name of who asked: the place is still theirs and is deleted with their places
+        self._stellen(fuer, alt.von, frage, parameter, ort, antwort)
+
+    def _andere_frage(self, fuer: str, alt: zs.Frage) -> tuple[fragen.Frage, dict[str, Any], Ort | None, Any]:
+        """By chance another kind, or another choice of the same one, asked from the same place (S-136)."""
+        lage, mitte, moeglich = self.lage(fuer), self.z.runde.mitte, {}
+        ort = alt.ort and {k: w for k, w in alt.ort.items() if k != "ziel"}
+        for frage in fragen.alle():
+            if frage.einmal or frage.art == "thermometer" or mitte is None:
+                continue  # one only counts once, the other one needs a way that was chosen for it
+            for parameter, grund in frage.varianten(lage):
+                if grund or (frage.art, parameter) == (alt.art, alt.daten["parameter"]):
+                    continue
+                try:
+                    wo = frage.vorbereiten(lage, parameter, ort)
+                    antwort = frage.antwort(lage, parameter, wo, mitte)
+                except Abgelehnt:
+                    continue
+                moeglich.setdefault(frage.art, []).append((frage, parameter, wo, antwort))
+        if not moeglich:
+            raise Abgelehnt("keine_andere_frage")
+        return self.zufall.choice(moeglich[self.zufall.choice(sorted(moeglich))])
+
+    def _spiele_tausch(self, a: Aktion, team: str, _: karten.Karte) -> None:
+        weg = self._andere_karten(a, karten.TAUSCH_HOECHSTENS)
+        self._gespielt(a, team, weg=weg)
+        self._ziehen(len(weg), len(weg))
+
+    def _spiele_tasche(self, a: Aktion, team: str, _: karten.Karte) -> None:
+        self._gespielt(a, team, platz=1)
+
+    def _spiele_doppelt(self, a: Aktion, team: str, _: karten.Karte) -> None:
+        [vorlage] = self._andere_karten(a, 1)
+        self._gespielt(a, team, neu=[f"{karten.art(vorlage)}-k{self.z.runde.kopien + 1}"])
+
+    def _spiele_umzug(self, a: Aktion, team: str, _: karten.Karte) -> None:
+        self._zone_noetig()
+        r = self.z.runde
+        self._gespielt(a, team, weg=[k for k in r.hand if k != a.daten["karte"]])
+        minuten = max(UMZUG_MINDESTENS_MIN, math.ceil(self.z.regeln.versteckzeit_min / 2))
+        self._melde("umzug_begonnen", team=team, daten={"minuten": minuten}, ort=r.mitte)
+
+    def _fluch(self, a: Aktion, team: str, karte: karten.Karte) -> None:
+        """Klassisch: every seeking team, Versus: the one the hiders have chosen (S-139)."""
+        z, fuer = self.z, a.daten.get("fuer")
+        teams = [t for t in z.aktive_teams() if t != team]
+        if not self.modus.fluch_trifft_alle:
+            if fuer not in teams:
+                raise Abgelehnt("team_waehlen")
+            teams = [fuer]
+        treffen = [t for t in teams if not (karte.treppen and z.teams[t].ohne_treppen)]
+        if not treffen:
+            raise Abgelehnt("fluch_trifft_nicht")
+        self._gespielt(a, team)
+        for t in treffen:
+            daten = {
+                "nr": z.runde.flueche_zahl + 1,
+                "art": karte.art,
+                "fuer": t,
+                "minuten": karte.dauer_min,
+                "sperrt": karte.sperrt,
+                "treppen": karte.treppen,
+            }
+            self._melde("fluch_verhaengt", team=team, daten=daten)
+
+    def _fluch_vorbei(self, nr: int, grund: str, spieler: str | None = None, **daten: Any) -> None:
+        fluch = self.z.runde.flueche[nr]
+        daten = {"nr": nr, "art": fluch.art, "fuer": fluch.fuer, "grund": grund, **daten}
+        self._melde("fluch_beendet", team=self.z.runde.team, spieler=spieler, daten=daten)
+
+    @_aktion("sucher", _MIT_FLUCH, laufend=True, abschnitt=True)
+    def _fluch_loesen(self, a: Aktion, team: str) -> None:
+        """`daten`: nr and runde of the curse, `foto`: the proof. Any photo counts (S-141)."""
+        r = self.z.runde
+        fluch = r.flueche.get(a.daten["nr"])
+        if fluch is None or fluch.fuer != team or a.daten.get("runde", r.nr) != r.nr or fluch.bis is not None:
+            raise Abgelehnt("kein_fluch")
+        self._fluch_vorbei(fluch.nr, "foto", a.spieler, foto=a.daten["foto"])
+
+    @_aktion("verstecker", _MIT_FLUCH, laufend=True, abschnitt=True)
+    def _fluch_aufheben(self, a: Aktion, _: str) -> None:
+        """The hiders let the seekers off (S-141)."""
+        if a.daten["nr"] not in self.z.runde.flueche:
+            raise Abgelehnt("kein_fluch")
+        self._fluch_vorbei(a.daten["nr"], "aufgehoben", a.spieler)
+
+    @_aktion("team", (zs.LOBBY, *_IM_SPIEL))
+    def _treppen_waehlen(self, a: Aktion, team: str) -> None:
+        """`daten.ohne`: no curses with stairs for this team, at once and without a reason (S-140)."""
+        if self.z.teams[team].ohne_treppen == a.daten["ohne"]:
+            return
+        self._melde("treppen_gewaehlt", team=team, spieler=a.spieler, daten={"ohne": a.daten["ohne"]})
+        if a.daten["ohne"] and self.z.runde is not None:
+            for fluch in [f for f in self.z.runde.flueche.values() if f.fuer == team and f.treppen]:
+                self._fluch_vorbei(fluch.nr, "ausgeschlossen")
 
     # --- find ---
 

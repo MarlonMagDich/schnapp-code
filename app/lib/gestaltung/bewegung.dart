@@ -60,6 +60,9 @@ abstract final class Kurve {
   static const Curve gehen = Curves.easeInCubic;
   static const Curve wechsel = Curves.easeInOutCubic;
 
+  /// Even pace, for fading and for shaking that has its own shape.
+  static const Curve gleich = Curves.linear;
+
   /// Slightly over the target and back; only for things that may be playful.
   static const Curve schwung = Cubic(0.3, 1.45, 0.5, 1);
 }

@@ -19,8 +19,10 @@ import 'package:schnapp/live/speicher.dart';
 import 'package:schnapp/ortung/ortung.dart';
 import 'package:schnapp/ortung/ortung_plan.dart';
 import 'package:schnapp/spiel/chat.dart';
+import 'package:schnapp/spiel/fluch_teile.dart';
 import 'package:schnapp/spiel/foto.dart';
 import 'package:schnapp/spiel/fragen.dart';
+import 'package:schnapp/spiel/karten.dart';
 import 'package:schnapp/spiel/notfall.dart';
 import 'package:schnapp/spiel/spiel_dienst.dart';
 import 'package:schnapp/spiel/teams.dart';
@@ -70,6 +72,9 @@ class _WacheState extends ConsumerState<_Wache> {
   /// Round, open questions and number of answers as last told by a signal.
   ({Object? runde, Set<String> offen, int antworten})? _fragen;
   bool _verbunden = false;
+
+  /// Round, curses and draws as last told by a signal, and whether the hiders were moving.
+  ({Object? runde, Set<int> flueche, Set<int> ziehungen, bool umzug})? _karten;
 
   /// Calls for help of others as last told by a signal, and whether an emergency was running then.
   Set<String> _rufe = const {};
@@ -135,6 +140,7 @@ class _WacheState extends ConsumerState<_Wache> {
     _notfallMelden(sicht, stand.konto);
     _zoneMelden(sicht);
     _fragenMelden(sicht, stand.konto);
+    _kartenMelden(sicht, stand.konto);
     // Photos taken in a dead zone leave as soon as there is network
     final verbunden = stand.netz == Netz.verbunden;
     if (verbunden && !_verbunden) {
@@ -201,6 +207,70 @@ class _WacheState extends ConsumerState<_Wache> {
       }
     } else if (neu.antworten > alt.antworten) {
       signale.geben(Signal.antwort);
+    }
+  }
+
+  /// Hiders hear that there are cards to choose from; seekers get a curse as a moment of its own, everybody an
+  /// „Umzug“. The words stand in the view of the round.
+  void _kartenMelden(SpielSicht sicht, String? konto) {
+    final runde = sicht.runde;
+    final ich = sicht.spieler[konto];
+    final team = ich is Map ? ich['team'] : null;
+    final versteckt = team != null && team == runde?['team'];
+    final flueche = fluecheAus(runde);
+    final neu = (
+      runde: runde?['nr'],
+      flueche: {for (final f in flueche) f.nr},
+      ziehungen: {for (final z in ziehungenAus(runde)) z.nr},
+      umzug: runde?['umzug'] == true,
+    );
+    final alt = _karten;
+    _karten = neu;
+    if (alt == null || alt.runde != neu.runde || team == null) return;
+    final t = Texte.of(context);
+    final signale = ref.read(signalgeberProvider);
+    if (neu.umzug && !alt.umzug) {
+      signale.geben(Signal.hinweis);
+      final name =
+          teamsAus(sicht)
+              .where((x) => x.id == runde?['team'])
+              .firstOrNull
+              ?.name ??
+          '';
+      final satz = versteckt ? t.umzugIhr : t.umzugSie(name);
+      ref
+          .read(buehneProvider)
+          .zeigen(
+            Auftritt(
+              ansage: '${t.umzugMoment} $satz',
+              bau: (context, lauf) => Moment(
+                lauf: lauf,
+                farbe: Farben.of(context).akzent,
+                titel: t.umzugMoment,
+                text: satz,
+              ),
+            ),
+          );
+    }
+    if (versteckt) {
+      if (neu.ziehungen.difference(alt.ziehungen).isNotEmpty) {
+        signale.geben(Signal.karte);
+      }
+      return;
+    }
+    final frisch = neu.flueche.difference(alt.flueche);
+    if (frisch.isEmpty) {
+      if (alt.flueche.difference(neu.flueche).isNotEmpty) {
+        signale.geben(Signal.hinweis);
+      }
+      return;
+    }
+    // Not only with the stage: that shows nothing in the background
+    signale.geben(Signal.fluch);
+    for (final f in flueche) {
+      if (frisch.contains(f.nr)) {
+        ref.read(buehneProvider).zeigen(fluchAuftritt(t, f.karte));
+      }
     }
   }
 

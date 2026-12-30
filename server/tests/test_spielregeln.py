@@ -9,7 +9,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
-from spielhilfe import DORT, FOTO, HIER, START, Partie, hat_ort, regeln
+from spielhilfe import DORT, FOTO, HIER, START, ZIEHEN, Partie, hat_ort, regeln
 
 from schnapp.live.protokoll import geschehen_um
 from schnapp.live.sichtbar import sicht
@@ -514,10 +514,10 @@ def test_answer_leaves_by_itself():
     p.tue("frage_stellen", "b1", art="radar")
     p.tue("frage_stellen", "c1", art="foto")
     assert p.warte(minutes=4, seconds=59) == []
-    assert p.warte(seconds=1) == ["antwort_gesendet"]
+    assert p.warte(seconds=1) == ["antwort_gesendet", *ZIEHEN]
     gesendet = p.letztes("antwort_gesendet").daten
     assert (gesendet["fuer"], gesendet["antwort"], gesendet["frueh"]) == ("b", "ja", False)
-    assert p.warte(minutes=5) == ["antwort_gesendet"]
+    assert p.warte(minutes=5) == ["antwort_gesendet"]  # no photo, no cards
 
 
 @regel("S-31")
@@ -586,15 +586,18 @@ def test_who_sees_an_answer():
 @regel("S-35")
 def test_hand():
     p = Partie("ab", handkarten=2).suchen()
-    p.tue("karte_ziehen", "a1", karte="veto-1")
-    p.tue("karte_ziehen", "a1", karte="zeit-1")
+    p.gib("tasche-1", "zeit10-1")
+    p.tue("frage_stellen", "b1", art="radar")
+    p.warte(minutes=5)
+    [ziehung] = p.z.runde.ziehungen.values()
+    wahl = {"nr": ziehung.nr, "karten": ziehung.karten[:1]}
     with abgelehnt("hand_voll"):
-        p.tue("karte_ziehen", "a1", karte="zeit-2")
-    p.tue("karte_spielen", "a1", karte="veto-1")
+        p.tue("karten_waehlen", "a1", **wahl)
+    p.tue("karte_abwerfen", "a1", karte="tasche-1")
     with abgelehnt("karte_fehlt"):
-        p.tue("karte_spielen", "a1", karte="veto-1")
+        p.tue("karte_spielen", "a1", karte="tasche-1")
     p.finden()
-    assert ergebnis(p)["hand"] == ["zeit-1"]
+    assert ergebnis(p)["hand"] == ["zeit10-1"]
     p.suchen()
     assert p.z.runde.hand == []
 
@@ -609,10 +612,12 @@ def test_real_and_received_time():
     p.tue("fund_melden", "b1", vor=120)
     e = p.letztes("fund_gemeldet")
     assert e.empfangen - e.zeit == minuten(2)
-    p.tue("karte_ziehen", "a1", karte="x", vor=-600)
-    assert p.letztes("karte_gezogen").zeit == p.jetzt
-    p.tue("karte_ziehen", "a1", karte="y", vor=540)
-    e = p.letztes("karte_gezogen")
+    p.tue("fund_zurueckziehen", "b1")
+    p.gib("veto-1", "veto-2")
+    p.tue("karte_abwerfen", "a1", karte="veto-1", vor=-600)
+    assert p.letztes("karte_abgeworfen").zeit == p.jetzt
+    p.tue("karte_abwerfen", "a1", karte="veto-2", vor=540)
+    e = p.letztes("karte_abgeworfen")
     assert (e.zeit, e.gilt_ab, p.z.zeit) == (p.jetzt - minuten(9), p.jetzt, p.jetzt)
 
 
@@ -680,10 +685,11 @@ def test_action_of_an_earlier_round_is_refused():
     with abgelehnt("veraltet"):
         p.tue("runde_starten", "a1", ort=HIER, vor=60)
     p.suchen()  # b hides, c seeks as before
+    p.gib("veto-1")
     for art, wer, daten in (
         ("fund_melden", "c1", {}),
         ("frage_stellen", "c1", {"art": "radar"}),
-        ("karte_ziehen", "b1", {"karte": "x"}),
+        ("karte_abwerfen", "b1", {"karte": "veto-1"}),
         ("pausieren", "a1", {}),
     ):
         with abgelehnt("veraltet"):
@@ -786,11 +792,12 @@ def test_missed_things_happen_at_their_due_time():
     assert p.warte(days=2) == [
         "versteckzeit_steht",
         "antwort_gesendet",
+        *ZIEHEN,
         "runde_beendet",
         "spiel_beendet",
     ]
-    zeiten = [e.zeit - START for e in p.verlauf[-4:]]
-    assert zeiten == [minuten(32), minuten(35), minuten(360), minuten(360)]
+    zeiten = [e.zeit - START for e in p.verlauf[-6:]]
+    assert zeiten == [minuten(n) for n in (32, 35, 35, 35, 360, 360)]
     assert p.spiel.faellig() is None
 
 
@@ -802,15 +809,15 @@ def test_pause():
     p.warte(minutes=1)
     p.tue("pausieren", "a1")
     assert p.warte(hours=5) == []
-    for art, wer in (("frage_stellen", "b1"), ("fund_melden", "b1"), ("karte_ziehen", "a1")):
+    for art, wer in (("frage_stellen", "b1"), ("fund_melden", "b1"), ("karte_abwerfen", "a1")):
         with abgelehnt("uhr_steht"):
-            p.tue(art, wer, **({"art": "radar"} if art == "frage_stellen" else {"karte": "x"}))
+            p.tue(art, wer, **({"art": "radar"} if art == "frage_stellen" else {"karte": "veto-1"}))
     with abgelehnt("uhr_steht"):
         p.tue("standort", "b1", ort=HIER)
     p.tue("fortsetzen", "a1")
     assert p.warte(seconds=59) == []
     assert p.warte(seconds=1) == ["versteckzeit_steht"]
-    assert p.warte(minutes=3) == ["antwort_gesendet"]
+    assert p.warte(minutes=3) == ["antwort_gesendet", *ZIEHEN]
 
     p = Partie()
     p.starten()
@@ -843,7 +850,7 @@ def test_night_rest(tag, stunden):
     assert p.bis(morgen - timedelta(seconds=1)) == []
     assert p.bis(morgen) == ["nachtruhe_beendet"]
     assert p.versteckt() == versteckt + minuten(2)
-    assert p.warte(minutes=3) == ["antwort_gesendet"]
+    assert p.warte(minutes=3) == ["antwort_gesendet", *ZIEHEN]
 
 
 @regel("S-43")
@@ -1352,7 +1359,7 @@ def volles_spiel():
     p.warte(minutes=3)
     p.lage("b", True)
     p.tue("frage_stellen", "b1", art="radar", ort=HIER)
-    p.tue("karte_ziehen", "a1", karte="veto-1")
+    p.gib("veto-1")
     p.tue("notfall_ausloesen", "c1", ort=HIER)
     return p
 
@@ -1474,17 +1481,15 @@ def test_questions_in_the_final_phase_but_not_after_the_find():
 @regel("S-35")
 def test_every_card_is_recorded():
     p = Partie().suchen()
-    p.tue("karte_ziehen", "a1", karte="veto-1")
-    p.tue("karte_ziehen", "a1", karte="zeit-1")
+    p.gib("veto-1", "tasche-1")
     p.tue("karte_abwerfen", "a1", karte="veto-1")
-    p.tue("karte_spielen", "a1", karte="zeit-1")
+    p.tue("karte_spielen", "a1", karte="tasche-1")
     with abgelehnt("karte_fehlt"):
         p.tue("karte_abwerfen", "a1", karte="veto-1")
+    assert p.letztes("karten_gewaehlt").daten["karten"] == ["veto-1", "tasche-1"]
     assert [(e.art, e.daten["karte"]) for e in p.verlauf if e.art.startswith("karte_")] == [
-        ("karte_gezogen", "veto-1"),
-        ("karte_gezogen", "zeit-1"),
         ("karte_abgeworfen", "veto-1"),
-        ("karte_gespielt", "zeit-1"),
+        ("karte_gespielt", "tasche-1"),
     ]
     assert p.z.runde.hand == []
 
@@ -1512,12 +1517,12 @@ def test_pause_keeps_the_rest_of_hiding_time_and_window():
 @regel("S-45")
 def test_nothing_is_played_while_the_clock_stands():
     p = Partie("abc").suchen()
-    p.tue("karte_ziehen", "a1", karte="x")
+    p.gib("veto-1")
     p.tue("frage_stellen", "b1", art="radar")
     p.tue("pausieren", "a1")
     for art in ("karte_spielen", "karte_abwerfen", "antwort_senden"):
         with abgelehnt("uhr_steht"):
-            p.tue(art, "a1", karte="x", fuer="b")
+            p.tue(art, "a1", karte="veto-1", fuer="b")
     p.tue("fortsetzen", "a1")
     p.finden()
     p.tue("pausieren", "a1")
@@ -1547,7 +1552,7 @@ def test_dispute_stops_the_other_clocks_too():
     assert p.warte(hours=1) == []
     p.tue("fund_zurueckziehen", "b1")
     assert p.warte(minutes=4, seconds=59) == []
-    assert p.warte(seconds=1) == ["antwort_gesendet"]
+    assert p.warte(seconds=1) == ["antwort_gesendet", *ZIEHEN]
 
 
 @regel("S-62")
@@ -1574,7 +1579,7 @@ def test_successor_is_who_joined_earliest():
 @regel("S-90")
 def test_rebuilt_after_places_have_been_deleted():
     p = volles_spiel()
-    assert {"standort", "frage_gestellt", "karte_gezogen"} <= set(p.arten())
+    assert {"standort", "frage_gestellt", "karten_gezogen"} <= set(p.arten())
     with pytest.raises(FrozenInstanceError):
         p.verlauf[0].art = "anders"
     ohne = Spiel.aus_verlauf(replace(e, ort=None) for e in p.verlauf).z
@@ -1598,6 +1603,7 @@ def test_every_rule_has_a_test():
             "test_spiele.py",
             "test_ortung.py",
             "test_chat.py",
+            "test_karten.py",
         )
     )
     geprueft = {
@@ -1609,6 +1615,7 @@ def test_every_rule_has_a_test():
 def test_every_refusal_has_a_text():
     quelle = "".join(f.read_text() for f in (Path(__file__).parents[1] / "src/schnapp").rglob("*.py"))
     codes = set(re.findall(r'Abgelehnt\("(\w+)"\)', quelle))
+    codes |= {"fluch_foto", "fluch_sperrt"}
     # Reasons in the catalogue of the questions, refused by `Frage.pruefen`
     codes |= {"orte_laden", "orte_fehlen", "nicht_im_kleinen", "thermometer_start"}
     codes |= {"reichweite_aus", "reichweite_auto", "reichweite_umzug"}

@@ -142,10 +142,10 @@ async def test_refused_action_keeps_what_was_due(runde):
 
 
 async def test_delivered_twice_counts_once(runde):
-    await runde.suchen()
     aktion = uuid.uuid4()
-    assert await runde.tue("karte_ziehen", runde.a, karte="x", id=aktion) == ["karte_gezogen"]
-    assert await runde.tue("karte_ziehen", runde.a, karte="x", id=aktion) == []
+    assert await runde.tue("treppen_waehlen", runde.a, ohne=True, id=aktion) == ["treppen_gewaehlt"]
+    await runde.tue("treppen_waehlen", runde.a, ohne=False, id=uuid.uuid4())
+    assert await runde.tue("treppen_waehlen", runde.a, ohne=True, id=aktion) == []
 
 
 async def test_repeated_host_handoff(runde):
@@ -181,12 +181,12 @@ async def test_refused_action_is_refused_again(runde):
     """The answer may have got lost; only a new id is a new attempt (S-92)."""
     aktion = uuid.uuid4()
     with pytest.raises(Abgelehnt):
-        await runde.tue("karte_ziehen", runde.a, karte="x", id=aktion)
+        await runde.tue("frage_stellen", runde.b, art="radar", id=aktion)
     await runde.suchen()
     runde.ablage = Ablage(runde.pool, runde.uhr)
-    with pytest.raises(Abgelehnt, match="nur_verstecker"):
-        await runde.tue("karte_ziehen", runde.a, karte="x", id=aktion)
-    assert await runde.tue("karte_ziehen", runde.a, karte="x", id=uuid.uuid4()) == ["karte_gezogen"]
+    with pytest.raises(Abgelehnt, match="falsche_phase"):
+        await runde.tue("frage_stellen", runde.b, art="radar", id=aktion)
+    assert await runde.tue("frage_stellen", runde.b, art="radar", id=uuid.uuid4()) == ["frage_gestellt"]
 
 
 async def test_caller_cannot_change_a_stored_game(runde):

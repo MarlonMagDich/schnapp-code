@@ -19,6 +19,7 @@ import 'package:schnapp/spiel/antworten_seite.dart';
 import 'package:schnapp/spiel/chat_seite.dart';
 import 'package:schnapp/spiel/einladung_seite.dart';
 import 'package:schnapp/spiel/fragen_seite.dart';
+import 'package:schnapp/spiel/karten_seite.dart';
 import 'package:schnapp/spiel/neues_spiel_seite.dart';
 import 'package:schnapp/spiel/spiel_dienst.dart';
 import 'package:schnapp/spiel/spiel_regeln_seite.dart';
@@ -99,6 +100,10 @@ GoRouter wege({
             GoRoute(
               path: 'fragen',
               builder: (_, ziel) => FragenSeite(ziel.pathParameters['id']!),
+            ),
+            GoRoute(
+              path: 'karten',
+              builder: (_, ziel) => KartenSeite(ziel.pathParameters['id']!),
             ),
             GoRoute(
               path: 'antworten',

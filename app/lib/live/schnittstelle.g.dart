@@ -29,6 +29,11 @@ enum AktionArt {
   thermometerBeginnen('thermometer_beginnen'),
   frageStellen('frage_stellen'),
   antwortSenden('antwort_senden'),
+  kartenWaehlen('karten_waehlen'),
+  karteSpielen('karte_spielen'),
+  karteAbwerfen('karte_abwerfen'),
+  fluchAufheben('fluch_aufheben'),
+  treppenWaehlen('treppen_waehlen'),
   fundMelden('fund_melden'),
   fundBestaetigen('fund_bestaetigen'),
   fundBestreiten('fund_bestreiten'),
@@ -79,13 +84,19 @@ enum EreignisArt {
   endphaseBegonnen('endphase_begonnen'),
   endphaseVorbei('endphase_vorbei'),
   versteckGewechselt('versteck_gewechselt'),
-  zoneGewechselt('zone_gewechselt'),
   thermometerBegonnen('thermometer_begonnen'),
   frageGestellt('frage_gestellt'),
   antwortGesendet('antwort_gesendet'),
-  karteGezogen('karte_gezogen'),
+  kartenGezogen('karten_gezogen'),
+  kartenGewaehlt('karten_gewaehlt'),
   karteGespielt('karte_gespielt'),
   karteAbgeworfen('karte_abgeworfen'),
+  frageVetiert('frage_vetiert'),
+  frageVerfallen('frage_verfallen'),
+  umzugBegonnen('umzug_begonnen'),
+  fluchVerhaengt('fluch_verhaengt'),
+  fluchBeendet('fluch_beendet'),
+  treppenGewaehlt('treppen_gewaehlt'),
   fundGemeldet('fund_gemeldet'),
   fundBestritten('fund_bestritten'),
   fundVerworfen('fund_verworfen'),
@@ -191,6 +202,18 @@ enum FehlerCode {
   fotoFehlt('foto_fehlt'),
   handVoll('hand_voll'),
   karteFehlt('karte_fehlt'),
+  karteAus('karte_aus'),
+  karteBleibt('karte_bleibt'),
+  kartenWaehlen('karten_waehlen'),
+  keineZiehung('keine_ziehung'),
+  zuVieleKarten('zu_viele_karten'),
+  fundOffen('fund_offen'),
+  keineAndereFrage('keine_andere_frage'),
+  teamWaehlen('team_waehlen'),
+  fluchTrifftNicht('fluch_trifft_nicht'),
+  fluchSperrt('fluch_sperrt'),
+  fluchFoto('fluch_foto'),
+  keinFluch('kein_fluch'),
   schonGemeldet('schon_gemeldet'),
   fundZuSpaet('fund_zu_spaet'),
   keinFund('kein_fund'),
@@ -242,6 +265,7 @@ extension type const SpielSicht(Map<String, dynamic> _json) {
   Map<String, dynamic> get spieluhr => (_json['spieluhr'] as Map).cast<String, dynamic>();
   Map<String, dynamic> get orte => (_json['orte'] as Map).cast<String, dynamic>();
   Map<String, dynamic>? get ortung => (_json['ortung'] as Map?)?.cast<String, dynamic>();
+  bool get ohneTreppen => _json['ohne_treppen'] as bool;
   Map<String, dynamic>? get runde => (_json['runde'] as Map?)?.cast<String, dynamic>();
   List<dynamic> get ergebnisse => _json['ergebnisse'] as List<dynamic>;
 }
@@ -265,5 +289,51 @@ extension type const RundeSicht(Map<String, dynamic> _json) {
   num? get stehtSeitS => _json['steht_seit_s'] as num?;
   num? get gestandenS => _json['gestanden_s'] as num?;
   List<String>? get sucherInZone => (_json['sucher_in_zone'] as List?)?.cast<String>();
+  bool get umzug => _json['umzug'] as bool;
+  List<dynamic> get alteZonen => _json['alte_zonen'] as List<dynamic>;
+  num get umzugDauerS => _json['umzug_dauer_s'] as num;
+  List<dynamic> get flueche => _json['flueche'] as List<dynamic>;
+  List<dynamic> get beweise => _json['beweise'] as List<dynamic>;
   List<String>? get hand => (_json['hand'] as List?)?.cast<String>();
+  int? get handlimit => _json['handlimit'] as int?;
+  List<dynamic>? get ziehungen => _json['ziehungen'] as List<dynamic>?;
 }
+
+/// One kind of card; the same words as on the server.
+class const KartenArt({
+  required final String code,
+  required final String sorte,
+  required final String titel,
+  required final String text,
+  final int bonusMin = 0,
+  final int? dauerMin,
+  final bool foto = false,
+  final bool sperrt = false,
+  final String? braucht,
+});
+
+const kartenArten = <String, KartenArt>{
+  'zeit5': KartenArt(code: 'zeit5', sorte: 'zeit', titel: '+5 Minuten', text: 'Zählt als 5 Minuten mehr Versteckzeit, wenn die Karte am Ende der Runde noch auf eurer Hand ist.', bonusMin: 5),
+  'zeit10': KartenArt(code: 'zeit10', sorte: 'zeit', titel: '+10 Minuten', text: 'Zählt als 10 Minuten mehr Versteckzeit, wenn die Karte am Ende der Runde noch auf eurer Hand ist.', bonusMin: 10),
+  'zeit15': KartenArt(code: 'zeit15', sorte: 'zeit', titel: '+15 Minuten', text: 'Zählt als 15 Minuten mehr Versteckzeit, wenn die Karte am Ende der Runde noch auf eurer Hand ist.', bonusMin: 15),
+  'zeit20': KartenArt(code: 'zeit20', sorte: 'zeit', titel: '+20 Minuten', text: 'Zählt als 20 Minuten mehr Versteckzeit, wenn die Karte am Ende der Runde noch auf eurer Hand ist.', bonusMin: 20),
+  'veto': KartenArt(code: 'veto', sorte: 'power', titel: 'Veto', text: 'Ihr beantwortet die offene Frage nicht. Dafür zieht ihr auch keine Karten.', braucht: 'frage'),
+  'wuerfel': KartenArt(code: 'wuerfel', sorte: 'power', titel: 'Neu würfeln', text: 'Die offene Frage verfällt. Der Zufall stellt dafür eine andere.', braucht: 'frage'),
+  'tausch': KartenArt(code: 'tausch', sorte: 'power', titel: 'Kartentausch', text: 'Legt bis zu 3 andere Karten ab und zieht genauso viele neue.', braucht: 'karten'),
+  'tasche': KartenArt(code: 'tasche', sorte: 'power', titel: 'Große Tasche', text: 'Bis zum Ende der Runde passt eine Karte mehr auf eure Hand.'),
+  'doppelt': KartenArt(code: 'doppelt', sorte: 'power', titel: 'Doppelgänger', text: 'Sucht euch eine andere Handkarte aus. Danach habt ihr sie zweimal.', braucht: 'karte'),
+  'umzug': KartenArt(code: 'umzug', sorte: 'power', titel: 'Umzug', text: 'Ihr sucht euch eine neue Zone und bekommt dafür die halbe Versteckzeit. Ihr gebt alle Karten ab, und die Suchenden erfahren, wo eure alte Zone war. Alte Antworten gelten nicht mehr. Solange ihr umzieht, zählt eure Versteckzeit nicht weiter.'),
+  'treppenfluch': KartenArt(code: 'treppenfluch', sorte: 'fluch', titel: 'Treppenfluch', text: '20 Minuten lang dürft ihr weder Aufzüge noch Rolltreppen benutzen. Wer keine Treppen steigen kann, ist ausgenommen.', dauerMin: 20),
+  'touristenfluch': KartenArt(code: 'touristenfluch', sorte: 'fluch', titel: 'Touristenfluch', text: 'Macht ein Gruppen-Selfie vor einer Sehenswürdigkeit. Bis das Foto verschickt ist, könnt ihr keine Frage stellen.', foto: true, sperrt: true),
+  'schweigefluch': KartenArt(code: 'schweigefluch', sorte: 'fluch', titel: 'Schweigefluch', text: '15 Minuten lang könnt ihr keine Frage stellen.', dauerMin: 15, sperrt: true),
+  'wurzelfluch': KartenArt(code: 'wurzelfluch', sorte: 'fluch', titel: 'Wurzelfluch', text: '15 Minuten lang in kein Fahrzeug einsteigen. Wer schon mitfährt, darf sitzen bleiben. Gehen und Warten ist erlaubt.', dauerMin: 15),
+  'fluesterfluch': KartenArt(code: 'fluesterfluch', sorte: 'fluch', titel: 'Flüsterfluch', text: '20 Minuten lang nur flüstern. Wenn es wichtig ist, sprecht ihr normal.', dauerMin: 20),
+  'gaensefluch': KartenArt(code: 'gaensefluch', sorte: 'fluch', titel: 'Gänsefluch', text: '15 Minuten lang geht ihr hintereinander wie die Gänse.', dauerMin: 15),
+  'reimfluch': KartenArt(code: 'reimfluch', sorte: 'fluch', titel: 'Reimfluch', text: '15 Minuten lang muss sich reimen, was ihr zueinander sagt. Wenn es wichtig ist, sprecht ihr normal.', dauerMin: 15),
+  'kompassfluch': KartenArt(code: 'kompassfluch', sorte: 'fluch', titel: 'Kompassfluch', text: '10 Minuten lang dürft ihr keine Landkarte ansehen, auch nicht die in Schnapp. Schilder lesen und Leute fragen ist erlaubt.', dauerMin: 10),
+  'baumfluch': KartenArt(code: 'baumfluch', sorte: 'fluch', titel: 'Baumfluch', text: 'Macht ein Foto, auf dem jemand von euch einen Baum umarmt. Bis das Foto verschickt ist, könnt ihr keine Frage stellen.', foto: true, sperrt: true),
+  'statuenfluch': KartenArt(code: 'statuenfluch', sorte: 'fluch', titel: 'Statuenfluch', text: 'Stellt euch wie Statuen hin und macht ein Foto davon. Bis das Foto verschickt ist, könnt ihr keine Frage stellen.', foto: true, sperrt: true),
+  'farbenfluch': KartenArt(code: 'farbenfluch', sorte: 'fluch', titel: 'Farbenfluch', text: 'Findet drei Dinge in derselben Farbe und macht ein Foto, auf dem alle drei zu sehen sind. Bis das Foto verschickt ist, könnt ihr keine Frage stellen.', foto: true, sperrt: true),
+  'zahlenfluch': KartenArt(code: 'zahlenfluch', sorte: 'fluch', titel: 'Zahlenfluch', text: 'Findet irgendwo draußen eine 7 und macht ein Foto davon. Bis das Foto verschickt ist, könnt ihr keine Frage stellen.', foto: true, sperrt: true),
+};
+const tauschHoechstens = 3;

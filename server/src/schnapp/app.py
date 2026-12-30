@@ -86,7 +86,7 @@ def create_app(
                 app.state.push = Push(pool, client, settings.firebase_service_account)
             await pool.open()
             app.state.pool = pool
-            app.state.ablage = Ablage(pool, gebiet=Spielgebiet)
+            app.state.ablage = Ablage(pool, gebiet=Spielgebiet, karten_aus=settings.cards_off)
             app.state.flaechen = Flaechen()
             # Transitous asks for name, version and a way of contact
             kennung = f"{settings.user_agent.split('/')[0]}/{settings.version} (+{settings.public_url})"

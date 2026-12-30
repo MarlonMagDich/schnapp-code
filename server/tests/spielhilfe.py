@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import random
 from datetime import UTC, datetime, timedelta
 
 from schnapp.spiel import zustand as zs
 from schnapp.spiel.kern import Aktion, Spiel
 from schnapp.spiel.regeln import lies_regeln, standardregeln
 
+ZIEHEN = ["karten_gemischt", "karten_gezogen"]  # follows the first answer of a round
 START = datetime(2027, 6, 1, 8, 0, tzinfo=UTC)  # 10:00 in Berlin
 HIER = {"lat": 47.66, "lon": 9.17}
 DORT = {"lat": 47.67, "lon": 9.18}
@@ -43,6 +45,7 @@ class Partie:
     ):
         self.jetzt = start
         self.spiel = Spiel.anlegen("a1", modus, regeln(**werte), zone, start, gebiet)
+        self.spiel.zufall = random.Random(1)
         self.spiel.ortung_ueberwachen = ortung  # else every test would have to send locations all the time
         self.verlauf = []
         self._pruefen()
@@ -98,6 +101,25 @@ class Partie:
         self.spiel._jetzt = (self.jetzt,) * 3
         self.spiel._melde("standort_fehlt", team=team)
         return self._pruefen()
+
+    def gib(self, *karten):
+        """Puts cards on the hand of the hiders, however they came by them."""
+        self.spiel._jetzt = (self.jetzt,) * 3
+        if not self.z.runde.gemischt:
+            self.spiel._mischen()
+        nr, team = self.z.runde.ziehungen_zahl + 1, self.z.runde.team
+        if not karten:
+            return self._pruefen()
+        daten = {"nr": nr, "karten": list(karten), "behalten": len(karten)}
+        self.spiel._melde("karten_gezogen", team=team, daten=daten)
+        daten = {"nr": nr, "karten": list(karten), "abgeworfen": []}
+        self.spiel._melde("karten_gewaehlt", team=team, spieler=self.z.mitglieder(team)[0], daten=daten)
+        return self._pruefen()
+
+    def spiele(self, karte, **daten):
+        """Gets the card and plays it."""
+        self.gib(karte)
+        return self.tue("karte_spielen", self.z.runde.team + "1", karte=karte, **daten)
 
     def starten(self, reihenfolge=None, **daten):
         reihenfolge = reihenfolge or sorted(self.z.teams)
@@ -167,7 +189,8 @@ def pruefe_zustand(spiel, jetzt):
     aktiv = set(z.aktive_teams())
     sucher = aktiv - {r.team}
     assert r.team in aktiv
-    assert (r.suche_ab is None) == (z.phase == zs.VERSTECKEN)
+    assert (r.suche_ab is None or r.umzug_seit is not None) == (z.phase == zs.VERSTECKEN)
+    assert r.umzug_seit is None or (r.umgezogen and not r.fragen and not r.hand and not r.ziehungen)
     if z.phase != zs.VERSTECKEN and spiel.modus.mit_zone:
         assert r.mitte_gesetzt
     assert (z.phase == zs.GEFUNDEN) == bool(r.bestaetigt())
@@ -175,7 +198,11 @@ def pruefe_zustand(spiel, jetzt):
         assert (z.phase == zs.ENDPHASE) == bool(r.in_zone)
     assert (zs.STREIT in z.stopps) == any(f.stand == "streit" for f in r.funde.values())
     assert set(r.fragen) <= sucher and r.in_zone <= sucher and set(r.offene_funde()) <= sucher
-    assert len(r.hand) <= z.regeln.handkarten
+    assert len(r.hand) <= z.regeln.handkarten + r.hand_extra
+    ueberall = [*r.stapel, *r.abgelegt, *r.hand, *(k for x in r.ziehungen.values() for k in x.karten)]
+    assert len(ueberall) == len(set(ueberall)), "a card in two places"
+    assert all(1 <= x.behalten <= len(x.karten) for x in r.ziehungen.values())
+    assert {f.fuer for f in r.flueche.values()} <= sucher
     assert r.steht_seit is None or r.ausserhalb_seit is not None
 
 

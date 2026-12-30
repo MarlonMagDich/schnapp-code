@@ -226,7 +226,7 @@ async def test_receipts(gruppe, monkeypatch):
     assert (erste["ok"], erste["endgueltig"], erste["fehler"]) == (False, True, "falsche_phase")
     assert erste["meldung"] == "Das geht gerade nicht."
     for was, felder, fehler in (
-        ("zone_wechseln", {}, "aktion_unbekannt"),
+        ("fluch_loesen", {}, "aktion_unbekannt"),
         ("frage_stellen", {}, "eingabe_ungueltig"),
         ("gibtsnicht", {}, "aktion_unbekannt"),
         ("beitreten", {"team": "x"}, "eingabe_ungueltig"),

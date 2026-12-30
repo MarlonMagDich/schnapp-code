@@ -31,10 +31,13 @@ import 'package:schnapp/ortung/ortung_plan.dart';
 import 'package:schnapp/spiel/chat.dart';
 import 'package:schnapp/spiel/effekt.dart';
 import 'package:schnapp/spiel/flaechen.dart';
+import 'package:schnapp/spiel/fluch_teile.dart';
 import 'package:schnapp/spiel/foto.dart';
 import 'package:schnapp/spiel/fragen.dart';
 import 'package:schnapp/spiel/fragen_teile.dart';
+import 'package:schnapp/spiel/hand.dart';
 import 'package:schnapp/spiel/karte_in_worten.dart';
+import 'package:schnapp/spiel/karten.dart';
 import 'package:schnapp/spiel/ort_aktion.dart';
 import 'package:schnapp/spiel/ortung_teil.dart';
 import 'package:schnapp/spiel/spiel_dienst.dart';
@@ -281,6 +284,8 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
     final hier =
         eigener?.ort ??
         orte.where((o) => o.team.id == ich?.team).firstOrNull?.ort;
+    final ziehungen = ziehungenAus(_runde)
+        .fold(0, (summe, z) => summe + z.karten.length);
     final sucher = [
       if (versteckt)
         for (final team in teams)
@@ -306,6 +311,12 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
                 ? null
                 : () => context.go('/spiel/${widget.spiel}/fragen'),
           ),
+        if (versteckt && ziehungen > 0)
+          Knopf(
+            t.ziehenKnopf(ziehungen),
+            icon: Icons.style,
+            onPressed: () => context.go('/spiel/${widget.spiel}/karten'),
+          ),
         if (versteckt && _sicht.phase == 'verstecken')
           if (_mitte == null)
             Knopf(
@@ -329,7 +340,25 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
           ..._verstecker(t)
         else
           ..._sucher(t, teams, zuschauer: ich?.team == null),
+        if (!versteckt) ...[
+          if (fluecheAus(_runde).isNotEmpty) const SizedBox(height: Abstand.m),
+          FluchErinnerung(
+            spiel: widget.spiel,
+            live: widget.live,
+            sicht: _sicht,
+            uhr: (bis) => _bis(Spieluhr.sekunden(bis)!),
+          ),
+          FotoAbsagen(widget.spiel),
+        ],
         if (sucht) ..._fragen(t, teams, ich?.team, offen, antworten, hier),
+        if (versteckt && _runde['suche_ab_s'] != null) ...[
+          Hand(live: widget.live, sicht: _sicht),
+          VerhaengteFlueche(
+            spiel: widget.spiel,
+            live: widget.live,
+            sicht: _sicht,
+          ),
+        ],
         if (versteckt) ...[
           Abschnitt(t.sucherTitel),
           ZeilenGruppe(
@@ -444,7 +473,11 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
               if (letzte.sinn(t) case final sinn when sinn.isNotEmpty)
                 Text(sinn),
               if (letzte.fotoKennung != null)
-                FotoAntwort(spiel: widget.spiel, frage: letzte),
+                FotoAntwort(
+                  spiel: widget.spiel,
+                  foto: letzte.fotoKennung!,
+                  name: t.fotoVon(letzte.motivName(t)),
+                ),
             ],
           ),
         ),
@@ -520,6 +553,14 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
       if (start != null && hier != null) KartenForm([start, hier.nahe(start)]),
     ];
     final stellen = [if (start != null) KartenStelle(start, '')];
+    // Given away by „Umzug“; both sides see it
+    final alte = [
+      for (final o in _runde['alte_zonen'] as List? ?? const []) ?ortAus(o),
+    ];
+    final alteZonen = [
+      for (final o in alte) KartenForm(kreis(o, _radius), flaeche: true),
+    ];
+    final alteNamen = [for (final o in alte) KartenStelle(o, t.alteZone)];
     final worte = _inWorten(gebiet.form, flaechen, hier);
     return AnimatedBuilder(
       animation: Listenable.merge([_schluss, _lauf]),
@@ -555,8 +596,8 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
               grenze: flaechen?.rand,
             ),
           },
-          skizze: [...weg, ...?_effekt?.formen(_lauf.value)],
-          stellen: _effekt?.stellen(_lauf.value) ?? stellen,
+          skizze: [...alteZonen, ...weg, ...?_effekt?.formen(_lauf.value)],
+          stellen: _effekt?.stellen(_lauf.value) ?? [...alteNamen, ...stellen],
         ),
       ),
     );
@@ -621,6 +662,8 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
     ),
   );
 
+  bool get _umzug => _runde['umzug'] == true;
+
   Duration get _versteckEnde =>
       Spieluhr.sekunden(_runde['versteck_ende_s']) ?? Duration.zero;
 
@@ -664,9 +707,20 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
     final rolle = zuschauer ? null : t.rundeIhrSucht;
     return switch (_sicht.phase) {
       'verstecken' => [
-        ..._kopf(t, t.rundeVerstecktSich(name), _bis(_versteckEnde), rolle),
+        ..._kopf(
+          t,
+          _umzug ? t.umzugSie(name) : t.rundeVerstecktSich(name),
+          _bis(_versteckEnde),
+          rolle,
+        ),
         if (_runde['verlaengert'] == true) Text(t.rundeVerlaengert),
-        Text(zuschauer ? t.rundeZuschauer : t.rundeSucherWarten),
+        Text(
+          zuschauer
+              ? t.rundeZuschauer
+              : _umzug
+              ? t.umzugSieText
+              : t.rundeSucherWarten,
+        ),
       ],
       'gefunden' => _kopf(t, t.rundeGefunden, null, rolle),
       final phase => [
@@ -688,7 +742,15 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
     if (_sicht.phase == 'verstecken') {
       final verlaengert = _runde['verlaengert'] == true;
       return [
-        ..._kopf(t, t.rundeIhrVersteckt, _bis(_versteckEnde)),
+        ..._kopf(
+          t,
+          _umzug ? t.umzugIhr : t.rundeIhrVersteckt,
+          _bis(_versteckEnde),
+        ),
+        if (_umzug) ...[
+          Text(t.umzugIhrText),
+          const SizedBox(height: Abstand.s),
+        ],
         if (mitte != null && _draussen)
           Meldung(t.zoneDraussenVorher)
         else
