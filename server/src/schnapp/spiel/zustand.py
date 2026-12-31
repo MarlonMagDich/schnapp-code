@@ -131,7 +131,6 @@ class Fund:
     spielzeit: timedelta  # game clock at the real time, for scoring (S-95)
     eingang: timedelta  # game clock when the server received it, for the window (S-63)
     versteckt: timedelta
-    zone_um: datetime | None = None  # the moment whose zone counts for the points (S-153)
     stand: str = "offen"  # offen, streit, bestaetigt
 
 
@@ -181,7 +180,7 @@ class Runde:
     gestanden: timedelta = NULL
     standzeiten: list[tuple[timedelta, timedelta]] = field(default_factory=list)  # adds up to `gestanden`
     in_zone: set[str] = field(default_factory=set)
-    zone_verlauf: list[tuple[datetime, tuple[str, ...]]] = field(default_factory=list)  # from when, teams
+    zone_verlauf: dict[str, list[tuple[datetime, bool]]] = field(default_factory=dict)  # from when, inside
     platz: Ort | None = None  # where the hiders have to stay during the final phase (S-150)
     platz_lage: str | None = None  # last one judged: da, weg
     vom_platz: bool = False
@@ -193,7 +192,7 @@ class Runde:
     thermometer: dict[str, Ort | None] = field(default_factory=dict)  # running ones: team and start
     funde: dict[str, Fund] = field(default_factory=dict)
     verworfen: dict[str, tuple[timedelta, datetime]] = field(default_factory=dict)  # last fallen claim
-    fund_ab: tuple[timedelta, datetime] | None = None  # first claim of this find: game clock, real
+    fund_ab: tuple[timedelta, datetime] | None = None  # first claim of the find: clock, real time
     hand: list[str] = field(default_factory=list)
     hand_extra: int = 0
     gemischt: bool = False  # the deck of this round exists
@@ -231,13 +230,17 @@ class Runde:
 
     def zone_setzen(self, zeit: datetime, teams: set[str]) -> None:
         """Seekers in the zone from `zeit` on, as measured: claims may arrive much later (S-153)."""
-        if self.zone_verlauf:
-            zeit = max(zeit, self.zone_verlauf[-1][0])
+        for team in sorted(self.in_zone ^ teams):  # each with its own times: phones report in any order
+            verlauf = self.zone_verlauf.setdefault(team, [])
+            verlauf.append((max(zeit, verlauf[-1][0]) if verlauf else zeit, team in teams))
         self.in_zone = teams
-        self.zone_verlauf.append((zeit, tuple(sorted(teams))))
 
     def in_zone_um(self, zeit: datetime) -> tuple[str, ...]:
-        return next((teams for ab, teams in reversed(self.zone_verlauf) if ab <= zeit), ())
+        return tuple(
+            team
+            for team, verlauf in sorted(self.zone_verlauf.items())
+            if next((drin for ab, drin in reversed(verlauf) if ab <= zeit), False)
+        )
 
     def offene_funde(self) -> dict[str, Fund]:
         return {t: f for t, f in self.funde.items() if f.stand != "bestaetigt"}
@@ -781,7 +784,7 @@ def _fund_gemeldet(z: Zustand, e: Ereignis) -> None:
     dasselbe = r.funde or any(damals - w <= FUND_NACHLAUF for w, _ in r.verworfen.values())
     if not dasselbe or damals < r.fund_ab[0]:
         r.fund_ab = damals, max(e.zeit, weg_um)
-    r.funde[e.team] = Fund(z.zeit, damals, jetzt, z.versteckt_damals(damals), r.fund_ab[1])
+    r.funde[e.team] = Fund(z.zeit, damals, jetzt, z.versteckt_damals(damals))
 
 
 @_bei("fund_bestritten")

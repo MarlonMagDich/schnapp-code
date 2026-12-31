@@ -195,6 +195,39 @@ def test_a_location_heard_after_the_claim_counts_from_when_it_was_measured():
     assert sicht(p.z, "a")["ergebnisse"][-1]["suchpunkte"] == {"b": 100, "c": 50}
 
 
+@regel("S-153", "S-54")
+def test_zone_times_of_one_team_do_not_depend_on_those_of_another():
+    """c is there before the claim, d comes after it, but the locations of d are heard first."""
+    p = Partie("abcd", "versus").suchen()
+    p.warte(minutes=10)
+    mitte = p.z.runde.mitte
+    for team, *zeiten in (("d", 10, 5), ("c", 40, 30)):
+        for vor in zeiten:
+            p.tue("standort", p.z.teams[team].ortungshandy, vor=vor, ort=mitte)
+    p.tue("fund_melden", "b1", vor=20)
+    p.tue("fund_bestaetigen", "a1", von="b")
+    p.warte(minutes=1)
+    assert p.neu_aufgebaut() == p.z
+    assert sicht(p.z, "a")["ergebnisse"][-1]["suchpunkte"] == {"b": 100, "c": 50, "d": 0}
+
+
+@regel("S-153", "S-95")
+def test_an_earlier_claim_heard_later_and_withdrawn_still_sets_the_time():
+    """b was there first but is heard after d and withdraws; c came between the two claims."""
+    p = Partie("abcde", "versus").suchen()
+    p.lage("e", True)
+    p.warte(minutes=12)
+    p.lage("c", True)
+    p.warte(minutes=3)
+    p.tue("fund_melden", "d1")
+    p.tue("fund_melden", "b1", vor=300)
+    p.tue("fund_zurueckziehen", "b1")
+    p.tue("fund_bestaetigen", "a1", von="d")
+    p.warte(minutes=1)
+    assert p.neu_aufgebaut() == p.z
+    assert sicht(p.z, "a")["ergebnisse"][-1]["suchpunkte"] == {"b": 0, "c": 0, "d": 100, "e": 50}
+
+
 @regel("S-153", "S-72")
 def test_nobody_found_at_the_end_of_the_game():
     p = Partie("abc", "versus", dauer_stunden=2).suchen()

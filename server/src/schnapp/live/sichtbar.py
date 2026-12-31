@@ -698,7 +698,6 @@ ZUSTAND: dict[str, str | None] = {
     "Fund.spielzeit": "runde.funde",
     "Fund.eingang": "runde.funde",
     "Fund.versteckt": "runde.funde",  # to seekers without the stopped time of the hiders
-    "Fund.zone_um": None,
     "Fund.stand": "runde.funde",
 }
 

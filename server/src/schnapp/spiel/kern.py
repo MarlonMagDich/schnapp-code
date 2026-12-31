@@ -451,7 +451,7 @@ class Spiel:
             erster = min(funde.values(), key=lambda f: (f.spielzeit, f.eingang))
             versteckt = erster.versteckt
             # Whoever comes while a find is being settled was not there before (S-153)
-            in_zone = r.in_zone_um(erster.zone_um)
+            in_zone = r.in_zone_um(r.fund_ab[1])
             # Versus refused later claims on arrival; Klassisch ends with the first confirmation (S-63)
             finder = sorted(funde)
         gestanden = r.gestanden + (
