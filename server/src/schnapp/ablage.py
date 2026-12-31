@@ -337,10 +337,18 @@ async def verlauf(conn: AsyncConnection, spiel_id: UUID) -> list[Ereignis]:
 
 async def lesen(conn: AsyncConnection, spiel_id: UUID) -> AsyncIterator[Ereignis]:
     """The history piece by piece: a week has very many events, and other games must not wait meanwhile.
-    Needs a transaction."""
+    Needs a transaction.
+
+    For a few hours a stairs opt-out was private without saying `privat`; only the second end of the curse
+    shows it. Stored events are unchangeable, so it is added here (S-140)."""
     sql = (
         "SELECT e.seq, e.kind, e.occurred_at, e.received_at, r.number, e.team_id::text, e.account_id::text,"
-        " e.payload, e.location, e.client_id, e.effective_at"
+        " CASE WHEN e.kind = 'fluch_beendet' AND e.payload->>'grund' = 'ausgeschlossen'"
+        " AND NOT jsonb_exists(e.payload, 'privat') AND EXISTS (SELECT FROM events s"
+        " WHERE s.game_id = e.game_id AND s.round_id = e.round_id AND s.seq > e.seq"
+        " AND s.kind = 'fluch_beendet' AND s.payload->'nr' = e.payload->'nr')"
+        " THEN e.payload || '{\"privat\": true}' ELSE e.payload END,"
+        " e.location, e.client_id, e.effective_at"
         " FROM events e LEFT JOIN rounds r ON r.id = e.round_id WHERE e.game_id = %s ORDER BY e.seq"
     )
     async with conn.cursor(name="verlauf") as cursor:

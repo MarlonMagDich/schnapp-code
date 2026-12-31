@@ -87,7 +87,8 @@ def _fluch_ende(b: Blick, e: Ereignis) -> bool:
 
 
 def _fluch_grund(b: Blick, e: Ereignis) -> bool:
-    """Histories from before `privat` tell the hiders of the end, not that the team cannot climb stairs."""
+    """Histories from before `privat` end the curse for the hiders at the opt-out; to them it looks as if the
+    time were over, never that the team cannot climb stairs."""
     return not b.verstecker or e.daten["grund"] != "ausgeschlossen"
 
 
@@ -102,12 +103,13 @@ def _thermometer(b: Blick, e: Ereignis) -> bool:
 @dataclass(frozen=True)
 class Feld:
     """`typ`: Dart type for the generated app code. `teil`: the allowed keys of a nested object.
-    `form`: what of the value may go out; None: nothing."""
+    `form`: what of the value may go out; None: nothing. `sonst`: what the others get instead of the value."""
 
     typ: str
     wer: Wer = _alle
     teil: tuple[str, ...] | None = None
     form: Callable[[Any], Any] = lambda wert: wert
+    sonst: Any = None
 
 
 @dataclass(frozen=True)
@@ -234,7 +236,7 @@ EREIGNISSE: dict[str, Regel] = {
             "nr": _ZAHL,
             "art": _TEXT,
             "fuer": _TEXT,
-            "grund": Feld("String", _fluch_grund),
+            "grund": Feld("String", _fluch_grund, sonst="zeit"),
             "erlassen": None,
             "privat": None,
             "foto": Feld("Object", form=_antwort_teil),
@@ -269,9 +271,9 @@ def nachricht(z: Zustand, e: Ereignis, team: str | None) -> dict[str, Any] | Non
     felder = {}
     for name, wert in {"team": e.team, "spieler": e.spieler, **e.daten}.items():
         feld = regel.felder.get(name)
-        if feld is None or wert is None or not feld.wer(blick, e):
+        if feld is None or wert is None:
             continue
-        wert = feld.form(wert)
+        wert = feld.form(wert) if feld.wer(blick, e) else feld.sonst
         if wert is not None:
             felder[name] = wert if feld.teil is None else {k: wert[k] for k in feld.teil if k in wert}
     return {"art": e.art, "zeit": _zeit(e.zeit if regel.echte_zeit else e.gilt_ab), "daten": felder}

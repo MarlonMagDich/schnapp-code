@@ -9,6 +9,7 @@ from spielhilfe import DORT, HIER, START, fragedaten, regeln
 
 from schnapp.ablage import Ablage, takten, verlauf
 from schnapp.errors import ApiError
+from schnapp.live.strom import Strom
 from schnapp.spiel import zustand as zs
 from schnapp.spiel.fehler import Abgelehnt
 from schnapp.spiel.kern import Aktion
@@ -247,6 +248,52 @@ async def test_leaving_and_end(runde):
     assert runde.id not in runde.ablage._spiele
     async with runde.pool.connection() as conn:
         assert len(await verlauf(conn, runde.id)) == (await runde.zeile("SELECT last_seq FROM games"))[0]
+
+
+@pytest.mark.parametrize("fassung", ["first", "repair 1", "now", "no opt-out"])
+async def test_every_history_tells_the_hiders_once_that_stairs_are_over(runde, fassung):
+    """The first version ended the curse for everybody at the opt-out; the next one only for the team, but
+    without `privat`, and at the usual time for the hiders."""
+    await runde.suchen()
+    spiel, team = runde.ablage._spiele[runde.id], runde.teams[runde.b]
+    spiel._jetzt = (runde.uhr(),) * 3
+    daten = {"nr": 1, "art": "treppenfluch", "fuer": team, "minuten": 20, "sperrt": False, "treppen": True}
+    spiel._melde("fluch_verhaengt", team=runde.teams[runde.a], daten=daten)
+    async with runde.pool.connection() as conn:
+        await runde.ablage._speichern(conn, runde.id, spiel)
+
+    async def ohne_privat():
+        async with runde.pool.connection() as conn:
+            await conn.execute("ALTER TABLE events DISABLE TRIGGER events_unchangeable")
+            await conn.execute("UPDATE events SET payload = payload - 'privat' WHERE kind = 'fluch_beendet'")
+            await conn.execute("ALTER TABLE events ENABLE TRIGGER events_unchangeable")
+        runde.ablage = Ablage(runde.pool, runde.uhr)
+
+    runde.uhr.warte(minutes=5)
+    if fassung != "no opt-out":
+        await runde.tue("treppen_waehlen", runde.b, ohne=True)
+    if fassung == "first":
+        await ohne_privat()
+    runde.uhr.warte(minutes=15)
+    await runde.ablage.fortschreiben(runde.id)
+    if fassung == "repair 1":
+        await ohne_privat()
+
+    strom = Strom()
+    async with runde.pool.connection() as conn:
+        for e in await verlauf(conn, runde.id):
+            strom.anwenden(e)
+    gesehen = {
+        wer: [n for n in strom.ab(str(wer), 0, 1000) if n["art"] == "fluch_beendet"]
+        for wer in (runde.a, runde.b)
+    }
+    [ende] = gesehen[runde.a]
+    assert ende["daten"] == {"nr": 1, "art": "treppenfluch", "fuer": team, "grund": "zeit"}
+    minuten = 35 if fassung == "first" else 50
+    assert ende["zeit"] == (START + timedelta(minutes=minuten)).isoformat()
+    [frei] = gesehen[runde.b]
+    assert frei["daten"]["grund"] == ("zeit" if fassung == "no opt-out" else "ausgeschlossen")
+    assert (await runde.zustand()).runde.flueche == {}
 
 
 async def test_unknown_game(pool, uhr):

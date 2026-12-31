@@ -542,18 +542,13 @@ def test_stairs_opt_out_in_an_older_history():
     p.tue("treppen_waehlen", "c1", ohne=True)
     ende = p.letztes("fluch_beendet")
     assert ende.daten["privat"] and "privat" not in sichtbar.nachricht(p.z, ende, "c")["daten"]
-    p.warte(minutes=20)
-    for e in p.verlauf:
-        e.daten.pop("privat", None)
-    bis = p.verlauf.index(ende) + 1
-    # Before `privat` the curse was over for the hiders too, without the reason
-    z = Spiel.aus_verlauf(p.verlauf[:bis]).z
+    del ende.daten["privat"]
+    # Before `privat` the curse was over for the hiders too; they see an ordinary end
+    z = p.neu_aufgebaut()
     assert [f.fuer for f in z.runde.flueche.values()] == ["b"]
     gesehen = sichtbar.nachricht(z, ende, "a")
-    assert gesehen["art"] == "fluch_beendet" and "grund" not in gesehen["daten"]
-    # A short-lived version wrote a second end after it
-    assert p.verlauf[-1].daten["grund"] == "zeit"
-    assert p.neu_aufgebaut().runde.flueche == {}
+    assert gesehen["art"] == "fluch_beendet"
+    assert gesehen["daten"] == {"nr": ende.daten["nr"], "art": "treppenfluch", "fuer": "c", "grund": "zeit"}
 
 
 # --- what others see, number of cards, switching off ---
