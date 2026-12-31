@@ -66,7 +66,7 @@ ALLE: tuple[Karte, ...] = (
         "wuerfel",
         "power",
         "Neu würfeln",
-        "Die offene Frage verfällt. Der Zufall stellt dafür eine andere.",
+        "Die offene Frage der Suchenden verfällt. Das Spiel lost dafür eine andere aus, die ihr beantwortet.",
         4,
         braucht="frage",
     ),
@@ -97,9 +97,9 @@ ALLE: tuple[Karte, ...] = (
         "umzug",
         "power",
         "Umzug",
-        "Ihr sucht euch eine neue Zone und bekommt dafür die halbe Versteckzeit. Ihr gebt alle Karten ab, und"
-        " die Suchenden erfahren, wo eure alte Zone war. Alte Antworten gelten nicht mehr. Solange ihr"
-        " umzieht, zählt eure Versteckzeit nicht weiter.",
+        "Ihr sucht euch eine neue Zone. Dafür habt ihr halb so viel Zeit wie zum Verstecken am Anfang."
+        " Ihr verliert alle Karten, und die Suchenden erfahren, wo eure alte Zone war. Alte Antworten gelten"
+        " nicht mehr. Solange ihr umzieht, zählt eure Versteckzeit nicht weiter.",
         2,
     ),
     Karte(
@@ -135,7 +135,7 @@ ALLE: tuple[Karte, ...] = (
         "fluesterfluch",
         "fluch",
         "Flüsterfluch",
-        "20 Minuten lang nur flüstern. Wenn es wichtig ist, sprecht ihr normal.",
+        "20 Minuten lang nur flüstern. Im Straßenverkehr und im Notfall sprecht ihr normal.",
         2,
         dauer_min=20,
     ),
@@ -151,7 +151,8 @@ ALLE: tuple[Karte, ...] = (
         "reimfluch",
         "fluch",
         "Reimfluch",
-        "15 Minuten lang muss sich reimen, was ihr zueinander sagt. Wenn es wichtig ist, sprecht ihr normal.",
+        "15 Minuten lang muss sich reimen, was ihr zueinander sagt. Im Straßenverkehr und im"
+        " Notfall sprecht ihr normal.",
         2,
         dauer_min=15,
     ),

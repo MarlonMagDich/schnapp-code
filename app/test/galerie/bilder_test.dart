@@ -91,7 +91,7 @@ void main() {
       await bild(
         tester,
         'karten',
-        text > 1 ? 9200 : 4000,
+        text > 1 ? 9800 : 5120,
         seite(const GalerieKarten()),
       );
     });

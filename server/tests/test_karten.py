@@ -191,7 +191,7 @@ def test_veto():
     assert (antwort["veto"], antwort["antwort"]) == (True, None)
     assert p.spiel.faktor("b", "radar", {"radius_m": 1000}) == 2
     p.tue("frage_stellen", "b1", art="radar")
-    assert p.z.runde.fragen["b"].daten["ziehen"] == 4
+    assert p.z.runde.fragen["b"].daten["ziehen"] == 2  # one card with two seeking teams, now double
 
 
 @regel("S-136")
@@ -315,7 +315,8 @@ def test_move():
 def test_move_without_a_new_centre():
     p = Partie(versteckzeit_min=5).suchen()
     p.spiele("umzug-1")
-    p.warte(minutes=4)
+    assert p.letztes("umzug_begonnen").daten == {"minuten": 3}  # half, in whole minutes
+    p.warte(minutes=2)
     p.tue("standort", "a1", ort=DORT)
     assert p.warte(minutes=1) == ["mitte_gesetzt", "suche_begonnen"]
     assert p.z.runde.mitte == DORT
@@ -405,27 +406,41 @@ def test_one_team_in_versus():
 
 
 @regel("S-139", "S-142")
-def test_several_curses_and_every_kind_of_stop():
-    p = Partie(nachtruhe={"beginn": "13:00", "ende": "15:00"}).suchen()  # 10:30 in Berlin
+def test_several_curses_side_by_side():
+    p = Partie(nachtruhe=None).suchen()
     p.spiele("schweigefluch-1")
     p.spiele("schweigefluch-2")
     p.spiele("fluesterfluch-1")
     p.spiele("baumfluch-1")
     assert p.warte(minutes=14, seconds=59) == []
-    p.tue("pausieren", "a1")
-    assert p.warte(hours=1) == []
-    p.tue("fortsetzen", "a1")
     assert p.warte(seconds=1) == ["fluch_beendet"]
     with abgelehnt("fluch_sperrt"):  # the second one began only now; it is named before the photo
         p.tue("frage_stellen", "b1", art="radar")
     assert p.warte(minutes=5) == ["fluch_beendet"]
     assert p.warte(minutes=10) == ["fluch_beendet"]
-    p.spiele("reimfluch-1")
+    assert [f["art"] for f in sicht(p, "b")["flueche"]] == ["baumfluch"]
+
+
+@pytest.mark.parametrize("stopp", ["pause", "nachtruhe"])
+@regel("S-142")
+def test_pause_and_night_rest_end_every_curse(stopp):
+    p = Partie("abc", nachtruhe={"beginn": "13:00", "ende": "15:00"}).suchen()  # 10:30 in Berlin
     p.bis(p.jetzt.replace(hour=10, minute=50))  # 12:50 in Berlin
-    p.spiele("reimfluch-2")
-    p.warte(hours=2, minutes=14)
-    assert [f["art"] for f in sicht(p, "b")["flueche"]] == ["baumfluch", "reimfluch"]
-    assert p.warte(minutes=1) == ["fluch_beendet"]
+    p.spiele("schweigefluch-1")
+    p.spiele("baumfluch-1")
+    if stopp == "pause":
+        assert p.tue("pausieren", "a1") == ["pause_begonnen"] + ["fluch_beendet"] * 4
+    else:
+        assert p.warte(minutes=10) == ["nachtruhe_begonnen"] + ["fluch_beendet"] * 4
+    assert p.letztes("fluch_beendet").daten["grund"] == stopp
+    assert [sicht(p, t)["flueche"] for t in "abc"] == [[], [], []]
+    if stopp == "pause":
+        p.warte(minutes=5)
+        p.tue("fortsetzen", "a1")
+    else:
+        assert p.warte(hours=2) == ["nachtruhe_beendet"]
+    p.tue("frage_stellen", "b1", art="radar")
+    assert p.neu_aufgebaut() == p.z
 
 
 @regel("S-142")
@@ -477,11 +492,13 @@ def test_stairs():
     p.gib("treppenfluch-1", "treppenfluch-2")
     p.tue("karte_spielen", "a1", karte="treppenfluch-1")
     assert [f.fuer for f in p.z.runde.flueche.values()] == ["c"]
-    # Too much on the way: ends at once, the hiders do not learn why
+    # Too much on the way: ends at once, and only the team knows
+    vorher = sicht(p, "a")["flueche"]
     assert p.tue("treppen_waehlen", "c1", ohne=True) == ["treppen_gewaehlt", "fluch_beendet"]
     ende = p.letztes("fluch_beendet")
-    assert "grund" not in sichtbar.nachricht(p.z, ende, "a")["daten"]
-    assert sichtbar.nachricht(p.z, ende, "b") is None
+    assert sichtbar.nachricht(p.z, ende, "c")["daten"]["grund"] == "ausgeschlossen"
+    assert sichtbar.nachricht(p.z, ende, "a") is None and sichtbar.nachricht(p.z, ende, "b") is None
+    assert sicht(p, "a")["flueche"] == vorher and sicht(p, "c")["flueche"] == []
     with abgelehnt("fluch_trifft_nicht"):
         p.tue("karte_spielen", "a1", karte="treppenfluch-2")
     assert p.z.runde.hand == ["treppenfluch-2"]
@@ -493,6 +510,36 @@ def test_stairs():
 
 
 # --- what others see, number of cards, switching off ---
+
+
+@pytest.mark.parametrize("ende", ["zeit", "aufgehoben", "pause"])
+@regel("S-140")
+def test_hiders_cannot_tell_that_stairs_were_excluded(ende):
+    def gesehen(ausschliessen):
+        p, bild = Partie("abc", "versus", nachtruhe=None).suchen(), []
+        p.spiele("treppenfluch-1", fuer="b")
+        ab = len(p.verlauf)
+        p.warte(minutes=5)
+        if ausschliessen:
+            p.tue("treppen_waehlen", "b1", ohne=True)
+            assert sicht(p, "b")["flueche"] == []
+        frei = len(p.verlauf)
+        bild.append(sicht(p, "a")["flueche"])
+        if ende == "zeit":
+            p.warte(minutes=15)
+        elif ende == "pause":
+            p.tue("pausieren", "a1")
+        else:
+            p.tue("fluch_aufheben", "a1", nr=1)
+        bild.append(sicht(p, "a")["flueche"])
+        nachrichten = [sichtbar.nachricht(p.z, e, "a") for e in p.verlauf[ab:]]
+        bild.append([(n["art"], n["zeit"], n["daten"]) for n in nachrichten if n])
+        spaeter = [sichtbar.nachricht(p.z, e, "b") for e in p.verlauf[frei:]]
+        assert any(n and n["art"] == "fluch_beendet" for n in spaeter) != ausschliessen
+        assert p.neu_aufgebaut() == p.z
+        return bild
+
+    assert gesehen(True) == gesehen(False)
 
 
 @regel("S-143")
@@ -514,7 +561,8 @@ def test_seekers_learn_nothing_about_the_hand():
     ("teams", "modus", "tentakel", "vergleich", "radar"),
     [
         ("ab", "klassisch", (4, 2), (3, 1), (2, 1)),
-        ("abcde", "klassisch", (4, 2), (3, 1), (2, 1)),
+        ("abc", "klassisch", (3, 1), (2, 1), (1, 1)),
+        ("abcde", "klassisch", (1, 1), (1, 1), (1, 1)),
         ("abc", "versus", (3, 1), (2, 1), (1, 1)),
         ("abcd", "versus", (2, 1), (1, 1), (1, 1)),
         ("abcde", "versus", (1, 1), (1, 1), (1, 1)),
@@ -543,6 +591,27 @@ def test_switched_off_cards():
     p.suchen()
     gefragt(p, "a1")
     assert "umzug-1" not in p.letztes("karten_gemischt").daten["stapel"]
+
+
+@regel("S-145")
+def test_switched_off_in_a_running_game():
+    p = Partie(nachtruhe=None).suchen()
+    gefragt(p)
+    p.tue("karten_waehlen", "a1", nr=1, karten=[])
+    p.gib("zeit10-1", "zeit5-1")
+    # The server starts again with another configuration: deck and hand are from before
+    p.spiel = Spiel.aus_verlauf(p.verlauf)
+    p.spiel.karten_aus = frozenset(karten.KARTEN) - {"zeit5", "veto"}
+    assert any(karten.art(k) in p.spiel.karten_aus for k in p.z.runde.stapel)
+    for _ in range(20):  # also across the shuffling of the discarded cards
+        ziehung = gefragt(p)
+        assert ziehung.karten and {karten.art(k) for k in ziehung.karten} <= {"zeit5", "veto"}
+        p.tue("karten_waehlen", "a1", nr=ziehung.nr, karten=[])
+    assert p.arten().count("karten_gemischt") > 1
+    assert p.z.runde.hand == ["zeit10-1", "zeit5-1"]
+    p.finden()
+    assert ergebnis(p)["zeitbonus_min"] == 5
+    assert p.neu_aufgebaut() == p.z
 
 
 @regel("S-145")

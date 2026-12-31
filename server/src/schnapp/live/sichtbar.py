@@ -77,9 +77,12 @@ def _verfluchtes_team(b: Blick, e: Ereignis) -> bool:
     return b.team is not None and b.team == e.daten["fuer"]
 
 
-def _nicht_wegen_treppen(b: Blick, e: Ereignis) -> bool:
-    """The hiders see that a curse is over, not that the team cannot climb stairs."""
-    return not b.verstecker or e.daten["grund"] != "ausgeschlossen"
+def _fluch_ende(b: Blick, e: Ereignis) -> bool:
+    """A team that excludes stairs is free at once and alone knows it; for the hiders the curse ends at its
+    usual time, and of that the team hears nothing (S-140)."""
+    if b.verstecker:
+        return e.daten["grund"] != "ausgeschlossen"
+    return _verfluchtes_team(b, e) and not e.daten.get("erlassen")
 
 
 def _thermometer(b: Blick, e: Ereignis) -> bool:
@@ -218,14 +221,15 @@ EREIGNISSE: dict[str, Regel] = {
         },
     ),
     "fluch_beendet": Regel(
-        _verflucht,
+        _fluch_ende,
         {
             "team": None,
             "spieler": Feld("String", _verfluchtes_team),
             "nr": _ZAHL,
             "art": _TEXT,
             "fuer": _TEXT,
-            "grund": Feld("String", _nicht_wegen_treppen),
+            "grund": _TEXT,
+            "erlassen": None,
             "foto": Feld("Object", form=_antwort_teil),
         },
     ),
@@ -408,7 +412,7 @@ def _flueche(b: Blick) -> list[dict[str, Any]]:
     return [
         {"nr": f.nr, "art": f.art, "fuer": f.fuer, "bis_s": _s(f.bis), "sperrt": f.sperrt}
         for f in b.z.runde.flueche.values()
-        if b.verstecker or b.team == f.fuer
+        if b.verstecker or (b.team == f.fuer and not f.erlassen)
     ]
 
 
@@ -610,6 +614,7 @@ ZUSTAND: dict[str, str | None] = {
     "Fluch.bis": "runde.flueche",
     "Fluch.sperrt": "runde.flueche",
     "Fluch.treppen": None,
+    "Fluch.erlassen": None,
     "Frage.nr": "runde.fragen",
     "Frage.art": "runde.fragen",
     "Frage.faellig": "runde.fragen",

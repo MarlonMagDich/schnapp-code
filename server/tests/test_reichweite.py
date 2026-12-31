@@ -336,10 +336,10 @@ def mit_fahrplan(p, radius_min=30, **werte):
 def test_question():
     p = mit_fahrplan(partie())
     v = variante(p, "b", "reichweite")
-    assert (v["ziehen"], v["behalten"], v["grund"]) == (4, 2, None)
+    assert (v["ziehen"], v["behalten"], v["grund"]) == (3, 1, None)  # two teams seek (S-144)
     assert frage(p, "reichweite", MITTE) == "gezeigt"
     e = p.letztes("frage_gestellt")
-    assert e.ort is None and (e.daten["ziehen"], e.daten["behalten"]) == (4, 2)
+    assert e.ort is None and (e.daten["ziehen"], e.daten["behalten"]) == (3, 1)
     # Answered in the same moment, and nothing of the timetables is in the history
     assert p.letztes("antwort_gesendet").daten["antwort"] == "gezeigt"
     assert "reichweite" not in json.dumps(p.letztes("antwort_gesendet").daten)

@@ -118,6 +118,7 @@ class Fluch:
     bis: timedelta | None  # on the game clock; None: until the photo is there
     sperrt: bool  # no questions meanwhile
     treppen: bool
+    erlassen: bool = False  # over for the team, but the hiders still see it until its usual end (S-140)
 
 
 @dataclass
@@ -199,7 +200,7 @@ class Runde:
 
     def fluch_sperrt(self, team: str) -> Fluch | None:
         """A curse that forbids this team to ask; one that lasts for a time first."""
-        sperren = [f for f in self.flueche.values() if f.fuer == team and f.sperrt]
+        sperren = [f for f in self.flueche.values() if f.fuer == team and f.sperrt and not f.erlassen]
         return min(sperren, key=lambda f: f.bis is None, default=None)
 
     def uhr_steht_seit(self) -> timedelta | None:
@@ -701,6 +702,9 @@ def _fluch_verhaengt(z: Zustand, e: Ereignis) -> None:
 
 @_bei("fluch_beendet")
 def _fluch_beendet(z: Zustand, e: Ereignis) -> None:
+    if e.daten["grund"] == "ausgeschlossen":
+        z.runde.flueche[e.daten["nr"]].erlassen = True
+        return
     fluch = z.runde.flueche.pop(e.daten["nr"])
     if (foto := e.daten.get("foto")) is not None:
         z.fotos[foto["foto"]] = (z.runde.team, fluch.fuer)

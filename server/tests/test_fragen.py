@@ -252,7 +252,7 @@ def test_catalogue_names_what_the_location_decides():
 
 @regel("S-102", "S-103")
 def test_cards_and_repeated_questions():
-    p = partie()
+    p = partie("ab")
     karten = {
         k["art"]: (k["varianten"][0]["ziehen"], k["varianten"][0]["behalten"])
         for k in p.spiel.fragenkatalog("b")
@@ -262,10 +262,11 @@ def test_cards_and_repeated_questions():
         **dict.fromkeys(("radar", "thermometer"), (2, 1)),
         **{"foto": (1, 1), "tentakel": (4, 2), "reichweite": (4, 2)},
     }
+    p = partie()  # two seeking teams: one card less (S-144)
     for faktor, wer in ((1, "b1"), (2, "c1"), (3, "b1")):  # Klassisch: both teams together, also open ones
         frage(p, "radar", MITTE, wer, radius_m=500)
         daten = p.letztes("frage_gestellt").daten
-        assert (daten["faktor"], daten["ziehen"], daten["behalten"]) == (faktor, 2 * faktor, faktor)
+        assert (daten["faktor"], daten["ziehen"], daten["behalten"]) == (faktor, faktor, faktor)
         if wer == "c1":
             p.warte(minutes=5)
     assert variante(p, "c", "radar", radius_m=1000)["faktor"] == 1

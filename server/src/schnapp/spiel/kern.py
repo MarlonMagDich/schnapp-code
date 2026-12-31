@@ -40,7 +40,6 @@ TEMPO_GENAU_M, TEMPO_ABSTAND = 50, (timedelta(seconds=10), timedelta(minutes=2))
 GASTGEBER_FRIST = timedelta(minutes=10)
 ENTSCHEID_FRIST = timedelta(minutes=5)
 MINDESTREST = timedelta(hours=1)
-UMZUG_MINDESTENS_MIN = 5
 # A colour always brings its symbol (D-29); the app draws the same pairs (`teams.dart`)
 SYMBOL_ZU_FARBE = {"rot": "kreis", "blau": "quadrat", "gruen": "dreieck", "gelb": "stern", "lila": "kreuz"}
 
@@ -377,7 +376,11 @@ class Spiel:
         von, bis = nacht(z.zeit, ruhe.beginn, ruhe.ende, ZoneInfo(z.zeitzone))
         if in_ruhe:
             return (bis if von <= z.zeit else z.zeit), 1, aufwachen
-        return max(von, z.zeit), 1, lambda: self._melde("nachtruhe_begonnen")
+        return max(von, z.zeit), 1, self._nacht_beginnt
+
+    def _nacht_beginnt(self) -> None:
+        self._melde("nachtruhe_begonnen")
+        self._flueche_vorbei("nachtruhe")
 
     def _tagesende(self, regeln: Regeln, start: datetime) -> datetime:
         zone, ruhe = ZoneInfo(self.z.zeitzone), regeln.nachtruhe
@@ -460,7 +463,7 @@ class Spiel:
             "finder": finder,
             "in_zone": sorted(r.in_zone),
             "hand": list(r.hand),
-            "zeitbonus_min": karten.zeitbonus_min(r.hand),
+            "zeitbonus_min": karten.zeitbonus_min(self._eingeschaltet(r.hand)),
             "regeln_version": r.regeln_version,
         }
         # The running round still counts for its team here
@@ -1008,12 +1011,16 @@ class Spiel:
     def _ziehen(self, zahl: int, behalten: int) -> None:
         """The hiders draw; what they keep they choose afterwards (S-131, S-132)."""
         r = self.z.runde
-        if not r.gemischt or (len(r.stapel) < zahl and r.abgelegt):
+        if not r.gemischt or (len(self._eingeschaltet(r.stapel)) < zahl and self._eingeschaltet(r.abgelegt)):
             self._mischen()
-        gezogen = r.stapel[:zahl]
+        gezogen = self._eingeschaltet(r.stapel)[:zahl]
         if gezogen:
             daten = {"nr": r.ziehungen_zahl + 1, "karten": gezogen, "behalten": min(behalten, len(gezogen))}
             self._melde("karten_gezogen", team=r.team, daten=daten)
+
+    def _eingeschaltet(self, namen: list[str]) -> list[str]:
+        """Without the cards switched off meanwhile, also in a deck shuffled before (S-145)."""
+        return [k for k in namen if karten.art(k) not in self.karten_aus]
 
     def _mischen(self) -> None:
         """A new deck with the first draw of the round, later the discarded cards below the rest."""
@@ -1142,7 +1149,7 @@ class Spiel:
         self._zone_noetig()
         r = self.z.runde
         self._gespielt(a, team, weg=[k for k in r.hand if k != a.daten["karte"]])
-        minuten = max(UMZUG_MINDESTENS_MIN, math.ceil(self.z.regeln.versteckzeit_min / 2))
+        minuten = math.ceil(self.z.regeln.versteckzeit_min / 2)
         self._melde("umzug_begonnen", team=team, daten={"minuten": minuten}, ort=r.mitte)
 
     def _fluch(self, a: Aktion, team: str, karte: karten.Karte) -> None:
@@ -1171,7 +1178,14 @@ class Spiel:
     def _fluch_vorbei(self, nr: int, grund: str, spieler: str | None = None, **daten: Any) -> None:
         fluch = self.z.runde.flueche[nr]
         daten = {"nr": nr, "art": fluch.art, "fuer": fluch.fuer, "grund": grund, **daten}
+        if fluch.erlassen:
+            daten["erlassen"] = True  # the team knows already
         self._melde("fluch_beendet", team=self.z.runde.team, spieler=spieler, daten=daten)
+
+    def _flueche_vorbei(self, grund: str) -> None:
+        """Pause and night rest end every curse, also one that waits for a photo (S-142)."""
+        for nr in list(self.z.runde.flueche) if self.z.runde else ():
+            self._fluch_vorbei(nr, grund)
 
     @_aktion("sucher", _MIT_FLUCH, laufend=True, abschnitt=True)
     def _fluch_loesen(self, a: Aktion, team: str) -> None:
@@ -1196,7 +1210,9 @@ class Spiel:
             return
         self._melde("treppen_gewaehlt", team=team, spieler=a.spieler, daten={"ohne": a.daten["ohne"]})
         if a.daten["ohne"] and self.z.runde is not None:
-            for fluch in [f for f in self.z.runde.flueche.values() if f.fuer == team and f.treppen]:
+            for fluch in [
+                f for f in self.z.runde.flueche.values() if f.fuer == team and f.treppen and not f.erlassen
+            ]:
                 self._fluch_vorbei(fluch.nr, "ausgeschlossen")
 
     # --- find ---
@@ -1259,6 +1275,7 @@ class Spiel:
         if zs.PAUSE in self.z.stopps:
             raise Abgelehnt("uhr_steht")
         self._melde("pause_begonnen", spieler=a.spieler)
+        self._flueche_vorbei("pause")
 
     @_aktion("gastgeber", _IM_SPIEL, abschnitt=True)
     def _fortsetzen(self, a: Aktion, _: str | None) -> None:

@@ -32,8 +32,10 @@ class Modus:
         return True
 
     def karten(self, z: Zustand, ziehen: int, behalten: int) -> tuple[int, int]:
-        """What the hiders draw and keep for one question, from the usual numbers of its kind (S-144)."""
-        return ziehen, behalten
+        """What the hiders draw and keep for one question, from the usual numbers of its kind: one card less
+        to choose from per further seeking team, and with several at most one to keep (S-144)."""
+        weitere = max(0, len(z.aktive_teams()) - 2)
+        return max(1, ziehen - weitere), min(1, behalten) if weitere else behalten
 
 
 _MODI: dict[str, Modus] = {}

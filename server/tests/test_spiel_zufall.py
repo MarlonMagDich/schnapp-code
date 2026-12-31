@@ -130,6 +130,11 @@ def ein_lauf(seed, gelungen):
         if w.random() < 0.4:
             p.warte(seconds=w.choice([1, 30, 60, 121, 300, 900, 900, 5400 if w.random() < 0.3 else 60]))
         r = p.z.runde
+        if (
+            seed % 5 == 0 and r and r.offene_funde() and w.random() < 0.1
+        ):  # else hardly a game ends with an open claim
+            p.warte(hours=12)
+            r = p.z.runde
         platz = p.z.phase in zs.SUCHPHASEN and p.z.laeuft() and len(r.hand) < p.z.regeln.handkarten
         if platz and w.random() < 0.1:  # rare cards as often as the others
             selten = w.choice(["umzug", "wuerfel", "veto", "doppelt", "tausch", "tasche", "treppenfluch"])

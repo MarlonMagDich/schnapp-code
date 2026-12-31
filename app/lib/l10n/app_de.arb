@@ -485,7 +485,7 @@
   "teamNameFehlt": "Gebt eurem Team einen Namen.",
   "teamNameVergeben": "Diesen Namen hat schon ein anderes Team.",
   "teamFarbe": "Farbe und Symbol",
-  "teamBeitreten": "Zu {name}",
+  "teamBeitreten": "„{name}“ beitreten",
   "@teamBeitreten": {"placeholders": {"name": {"type": "String"}}},
   "sicherKurz": "Handy nur im Stand. Passt auf euch auf!",
   "sicherTitel": "Sicher spielen",

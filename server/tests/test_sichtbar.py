@@ -177,9 +177,11 @@ def _pruefe(z, e, r, team, n):
         darf = team is not None and (z.modus == "klassisch" or team == von)
         assert (n is not None) == darf, ort
     elif e.art in FLUECHE:
-        assert (n is not None) == (r == "verstecker" or team == e.daten["fuer"]), ort
-        if r == "verstecker":  # never that somebody cannot climb stairs
-            assert "ausgeschlossen" not in n["daten"].values() and "spieler" not in n["daten"]
+        # Never to the hiders that somebody cannot climb stairs
+        still = e.daten.get("grund") == "ausgeschlossen" if r == "verstecker" else e.daten.get("erlassen")
+        assert (n is not None) == ((r == "verstecker" or team == e.daten["fuer"]) and not still), ort
+        assert n is None or "erlassen" not in n["daten"]
+        assert n is None or r != "verstecker" or "spieler" not in n["daten"]
     elif e.art == "thermometer_begonnen" and r != "verstecker":
         assert (n is not None) == (team == e.team), ort
     else:

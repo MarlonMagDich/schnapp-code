@@ -203,7 +203,7 @@ void main() {
     );
     await echt(tester);
 
-    await tippe(tester, 'Zu Dachse');
+    await tippe(tester, '„Dachse“ beitreten');
     expect(u.aktionen.last, paar('beitreten', {'team': 't2'}));
     u.spielserver.leitung.quittiere(
       u.spielserver.leitung.aktionen.last['id'] as String,
@@ -368,6 +368,25 @@ void main() {
     await u.ende(tester);
   });
 
+  testWidgets('joining: a team name with an article stays as entered', (
+    tester,
+  ) async {
+    final u = SpielUmgebung();
+    await u.imSpiel(
+      tester,
+      lobby(
+        spieler: {
+          'k1': person(),
+          'k2': person(team: 't2'),
+        },
+        teams: {'t2': team('Die schnellen Dachse', 'blau', 'quadrat')},
+      ),
+    );
+    await tippe(tester, '„Die schnellen Dachse“ beitreten');
+    expect(u.aktionen.last, paar('beitreten', {'team': 't2'}));
+    await u.ende(tester);
+  });
+
   testWidgets('late: joins a team in the running game', (tester) async {
     final u = SpielUmgebung();
     await u.imSpiel(tester, {
@@ -382,7 +401,7 @@ void main() {
       'runde': {'nr': 1, 'team': 't2'},
     });
     expect(find.text('Neues Team'), findsNothing);
-    await tippe(tester, 'Zu Dachse');
+    await tippe(tester, '„Dachse“ beitreten');
     expect(u.aktionen.last, paar('beitreten', {'team': 't2'}));
     await u.ende(tester);
   });

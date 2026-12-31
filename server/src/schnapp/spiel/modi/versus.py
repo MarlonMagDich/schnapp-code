@@ -21,9 +21,3 @@ class Versus(Modus):
 
     def sieht_antwort(self, z: Zustand, team: str, frage_von: str) -> bool:
         return team == frage_von
-
-    def karten(self, z: Zustand, ziehen: int, behalten: int) -> tuple[int, int]:
-        """Every team asks for itself, so more teams mean more questions: one card less to choose from per
-        further team, and never more than one to keep."""
-        weitere = len(z.aktive_teams()) - 2
-        return max(1, ziehen - weitere), 1 if weitere else behalten
