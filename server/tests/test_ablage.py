@@ -7,7 +7,7 @@ import pytest
 from psycopg_pool import AsyncConnectionPool
 from spielhilfe import DORT, HIER, START, fragedaten, regeln
 
-from schnapp.ablage import Ablage, takten, verlauf
+from schnapp.ablage import TREPPEN_PRIVAT_SEIT, Ablage, takten, verlauf
 from schnapp.errors import ApiError
 from schnapp.live.strom import Strom
 from schnapp.spiel import zustand as zs
@@ -250,10 +250,10 @@ async def test_leaving_and_end(runde):
         assert len(await verlauf(conn, runde.id)) == (await runde.zeile("SELECT last_seq FROM games"))[0]
 
 
-@pytest.mark.parametrize("fassung", ["first", "repair 1", "now", "no opt-out"])
+@pytest.mark.parametrize("fassung", ["first", "repair 1", "repair 1, resumed", "now", "no opt-out"])
 async def test_every_history_tells_the_hiders_once_that_stairs_are_over(runde, fassung):
     """The first version ended the curse for everybody at the opt-out; the next one only for the team, but
-    without `privat`, and at the usual time for the hiders."""
+    without `privat`, and at the usual time for the hiders. Such a round can also go on in this version."""
     await runde.suchen()
     spiel, team = runde.ablage._spiele[runde.id], runde.teams[runde.b]
     spiel._jetzt = (runde.uhr(),) * 3
@@ -266,14 +266,20 @@ async def test_every_history_tells_the_hiders_once_that_stairs_are_over(runde, f
         async with runde.pool.connection() as conn:
             await conn.execute("ALTER TABLE events DISABLE TRIGGER events_unchangeable")
             await conn.execute("UPDATE events SET payload = payload - 'privat' WHERE kind = 'fluch_beendet'")
+            if fassung == "first":
+                await conn.execute(
+                    "UPDATE events SET received_at = %s WHERE kind = 'fluch_beendet'",
+                    (TREPPEN_PRIVAT_SEIT - timedelta(seconds=1),),
+                )
             await conn.execute("ALTER TABLE events ENABLE TRIGGER events_unchangeable")
         runde.ablage = Ablage(runde.pool, runde.uhr)
 
     runde.uhr.warte(minutes=5)
     if fassung != "no opt-out":
         await runde.tue("treppen_waehlen", runde.b, ohne=True)
-    if fassung == "first":
+    if fassung in ("first", "repair 1, resumed"):
         await ohne_privat()
+        assert set((await runde.zustand()).runde.flueche) == (set() if fassung == "first" else {1})
     runde.uhr.warte(minutes=15)
     await runde.ablage.fortschreiben(runde.id)
     if fassung == "repair 1":

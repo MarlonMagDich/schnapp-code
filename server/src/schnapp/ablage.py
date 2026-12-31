@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 from weakref import WeakValueDictionary
@@ -27,6 +27,8 @@ from schnapp.spiel.zustand import Ereignis
 
 log = logging.getLogger(__name__)
 
+# Start of the version on the server that made stairs opt-outs private; the next one also wrote `privat`
+TREPPEN_PRIVAT_SEIT = datetime(2026, 12, 31, 0, 37, 28, tzinfo=UTC)
 HOECHSTENS_IM_SPEICHER = 100
 _ENDE_REGULAER = ("zeit", "alle_dran")
 
@@ -339,21 +341,19 @@ async def lesen(conn: AsyncConnection, spiel_id: UUID) -> AsyncIterator[Ereignis
     """The history piece by piece: a week has very many events, and other games must not wait meanwhile.
     Needs a transaction.
 
-    For a few hours a stairs opt-out was private without saying `privat`; only the second end of the curse
-    shows it. Stored events are unchangeable, so it is added here (S-140)."""
+    A stairs opt-out received since TREPPEN_PRIVAT_SEIT is private even if it does not say `privat`. Stored
+    events are unchangeable, so it is added here (S-140)."""
     sql = (
         "SELECT e.seq, e.kind, e.occurred_at, e.received_at, r.number, e.team_id::text, e.account_id::text,"
         " CASE WHEN e.kind = 'fluch_beendet' AND e.payload->>'grund' = 'ausgeschlossen'"
-        " AND NOT jsonb_exists(e.payload, 'privat') AND EXISTS (SELECT FROM events s"
-        " WHERE s.game_id = e.game_id AND s.round_id = e.round_id AND s.seq > e.seq"
-        " AND s.kind = 'fluch_beendet' AND s.payload->'nr' = e.payload->'nr')"
+        " AND e.received_at >= %s"
         " THEN e.payload || '{\"privat\": true}' ELSE e.payload END,"
         " e.location, e.client_id, e.effective_at"
         " FROM events e LEFT JOIN rounds r ON r.id = e.round_id WHERE e.game_id = %s ORDER BY e.seq"
     )
     async with conn.cursor(name="verlauf") as cursor:
         cursor.itersize = 500
-        await cursor.execute(sql, (spiel_id,))
+        await cursor.execute(sql, (TREPPEN_PRIVAT_SEIT, spiel_id))
         async for zeile in cursor:
             yield Ereignis(*zeile)
 
