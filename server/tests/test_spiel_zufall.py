@@ -31,6 +31,9 @@ def zufaellige_aktion(w, p):
         return "notfall_zustimmen", w.choice(z.mitglieder(w.choice(z.aktive_teams()))), {"wie": wie}
     if z.ohne_standort and w.random() < 0.5:
         return "standort", z.teams[w.choice(sorted(z.ohne_standort))].ortungshandy, {"ort": DORT}
+    if z.phase == zs.ENDPHASE and z.runde.vom_platz and w.random() < 0.3:  # back at the place
+        wo = z.runde.platz | {"genauigkeit_m": 10}
+        return "standort", z.teams[z.runde.team].ortungshandy, {"ort": wo}
     if z.phase == zs.WECHSEL and w.random() < 0.3:
         return "runde_starten", z.gastgeber, {"ort": HIER}
     if z.phase in (*zs.SUCHPHASEN, zs.GEFUNDEN) and z.runde.offene_funde() and w.random() < 0.3:

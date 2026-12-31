@@ -1020,5 +1020,7 @@
   "ehrungStandOhne": "Stand beim Ende",
   "ehrungOhneText": "Das Spiel wurde vorher beendet. Deshalb gibt es keinen Sieger.",
   "ehrungRunden": "Alle Runden",
+  "ehrungRunde": "Runde {nr}",
+  "@ehrungRunde": {"placeholders": {"nr": {"type": "int"}}},
   "ehrungZaehltNicht": "Zählt nicht"
 }

@@ -1,0 +1,147 @@
+{
+  "modus": "versus",
+  "phase": "ende",
+  "ende_grund": "alle_dran",
+  "teams": {
+    "a": {
+      "name": "Team a",
+      "farbe": "gruen",
+      "symbol": "dreieck",
+      "aktiv": true
+    },
+    "b": {
+      "name": "Team b",
+      "farbe": "gelb",
+      "symbol": "stern",
+      "aktiv": true
+    },
+    "c": {
+      "name": "Team c",
+      "farbe": "lila",
+      "symbol": "kreuz",
+      "aktiv": true
+    }
+  },
+  "spieler": {
+    "a1": {
+      "team": "a"
+    },
+    "b1": {
+      "team": "b"
+    },
+    "c1": {
+      "team": "c"
+    }
+  },
+  "ergebnisse": [
+    {
+      "nr": 1,
+      "team": "a",
+      "ende": "gefunden",
+      "gesucht": true,
+      "versteckt_s": 3600.0,
+      "gestanden_s": 0.0,
+      "zeitbonus_min": 0,
+      "finder": [
+        "b"
+      ],
+      "sucher": [
+        "b",
+        "c"
+      ],
+      "fragen": {},
+      "hand": [],
+      "gespielt": [],
+      "regeln_version": 1,
+      "zeit_s": 3600,
+      "suchpunkte": {
+        "b": 100,
+        "c": 50
+      }
+    },
+    {
+      "nr": 2,
+      "team": "b",
+      "ende": "gefunden",
+      "gesucht": true,
+      "versteckt_s": 1800.0,
+      "gestanden_s": 0.0,
+      "zeitbonus_min": 10,
+      "finder": [
+        "a",
+        "c"
+      ],
+      "sucher": [
+        "a",
+        "c"
+      ],
+      "fragen": {},
+      "hand": [
+        "zeit10-1"
+      ],
+      "gespielt": [],
+      "regeln_version": 1,
+      "zeit_s": 2400,
+      "suchpunkte": {
+        "a": 100,
+        "c": 100
+      }
+    },
+    {
+      "nr": 3,
+      "team": "c",
+      "ende": "gefunden",
+      "gesucht": true,
+      "versteckt_s": 1200.0,
+      "gestanden_s": 0.0,
+      "zeitbonus_min": 0,
+      "finder": [
+        "b"
+      ],
+      "sucher": [
+        "a",
+        "b"
+      ],
+      "fragen": {},
+      "hand": [],
+      "gespielt": [],
+      "regeln_version": 1,
+      "zeit_s": 1200,
+      "suchpunkte": {
+        "a": 0,
+        "b": 100
+      }
+    }
+  ],
+  "wertung": [
+    {
+      "team": "b",
+      "zeit_s": 2400,
+      "verstecken": 67,
+      "suchen": 100,
+      "gesamt": 83.5,
+      "platz": 1
+    },
+    {
+      "team": "a",
+      "zeit_s": 3600,
+      "verstecken": 100,
+      "suchen": 50,
+      "gesamt": 75.0,
+      "platz": 2
+    },
+    {
+      "team": "c",
+      "zeit_s": 1200,
+      "verstecken": 33,
+      "suchen": 75,
+      "gesamt": 54.0,
+      "platz": 3
+    }
+  ],
+  "sieger": [
+    "b"
+  ],
+  "runde": null,
+  "naechstes_team": null
+}

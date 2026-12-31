@@ -81,7 +81,7 @@ Map<String, Object?> fund({String stand = 'offen', bool offen = false}) => {
   'entscheiden_ab': offen ? '2099-06-01T10:05:00Z' : '2027-06-01T09:05:00Z',
 };
 
-/// Between two rounds: `t2` was found after 1:10:05 by `t1` and `t3`; `t1` is next.
+/// Between two rounds: `t2` was found after 1:10:05 by `t1`, `t3` was in the zone; `t1` is next.
 Map<String, Object?> nachRunde({bool versus = true}) => {
   ...lobby(),
   'modus': versus ? 'versus' : 'klassisch',
@@ -108,7 +108,7 @@ Map<String, Object?> nachRunde({bool versus = true}) => {
       'gestanden_s': 180.0,
       'zeitbonus_min': 15,
       'zeit_s': 5105,
-      'finder': ['t1', 't3'],
+      'finder': ['t1'],
       'sucher': ['t1', 't3'],
       'fragen': {'t1': 1, 't3': 4},
       'hand': ['zeit10-1', 'zeit5-1', 'veto-2'],

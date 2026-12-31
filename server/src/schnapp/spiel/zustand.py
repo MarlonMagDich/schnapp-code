@@ -28,6 +28,7 @@ PAUSE, NACHTRUHE, STREIT = "pause", "nachtruhe", "streit"
 ORTUNG_FEHLT = {"ortung_aus", "standort", "genauer_standort"}  # permissions without which nothing is located
 DRIN, DRAUSSEN = "drin", "draussen"
 SCHNELL, LANGSAM = "schnell", "langsam"
+FUND_NACHLAUF = timedelta(minutes=1)  # after a claim fell away: still the same find (S-153)
 DA, WEG = "da", "weg"  # at the hiding place during the final phase
 PLATZ_GENAU_M, PLATZ_ALTER = 100, timedelta(minutes=3)  # a rougher or older location is no place to stay at
 NOTFALL, KEIN_STANDORT, SCHLUSS = "notfall", "kein_standort", "schluss"
@@ -191,6 +192,7 @@ class Runde:
     thermometer: dict[str, Ort | None] = field(default_factory=dict)  # running ones: team and start
     funde: dict[str, Fund] = field(default_factory=dict)
     verworfen: dict[str, timedelta] = field(default_factory=dict)  # last claim of a team that fell away
+    fund_zone: tuple[str, ...] = ()  # teams in the zone at the first claim of the present find (S-153)
     hand: list[str] = field(default_factory=list)
     hand_extra: int = 0
     gemischt: bool = False  # the deck of this round exists
@@ -763,7 +765,10 @@ def _fund_gemeldet(z: Zustand, e: Ereignis) -> None:
     r, jetzt = z.runde, z.spielzeit()
     frueh = max(r.suche_ab, r.verworfen.get(e.team, NULL))
     damals = min(max(z.spielzeit_damals(e.zeit), frueh), jetzt)
-    r.funde[e.team] = Fund(z.zeit, damals, jetzt, z.versteckt_damals(damals), tuple(sorted(r.in_zone)))
+    # Whoever came while an earlier claim was being settled gains nothing, also if that one fell away (S-153)
+    if not r.funde and all(jetzt - weg > FUND_NACHLAUF for weg in r.verworfen.values()):
+        r.fund_zone = tuple(sorted(r.in_zone))
+    r.funde[e.team] = Fund(z.zeit, damals, jetzt, z.versteckt_damals(damals), r.fund_zone)
 
 
 @_bei("fund_bestritten")
@@ -794,9 +799,14 @@ def _schluss_erreicht(z: Zustand, e: Ereignis) -> None:
 
 @_bei("runde_beendet")
 def _runde_beendet(z: Zustand, e: Ereignis) -> None:
-    # Histories from before the scoring name neither seekers nor questions
-    sucher = sorted(t for t in z.aktive_teams() if t != e.team)
-    frueher = {"sucher": sucher, "gesucht": z.runde.suche_ab is not None, "fragen": {}, "gespielt": []}
+    # Histories from before the scoring name neither seekers nor questions; the round itself still knows them
+    r = z.runde
+    frueher = {
+        "sucher": sorted(t for t in z.aktive_teams() if t != e.team),
+        "gesucht": r.suche_ab is not None,
+        "fragen": dict(r.gefragt),
+        "gespielt": list(r.gespielt),
+    }
     z.runden.append(frueher | e.daten["ergebnis"])
     z.regeln_letzte = z.regeln  # locked during the round
     z.runde = None

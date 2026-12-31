@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:schnapp/gestaltung/auge.dart';
+import 'package:schnapp/gestaltung/bausteine/blatt.dart';
 import 'package:schnapp/gestaltung/bausteine/flaeche.dart';
 import 'package:schnapp/gestaltung/bausteine/knopf.dart';
 import 'package:schnapp/gestaltung/bausteine/seite.dart';
@@ -20,7 +23,8 @@ String? siegerSatz(Texte t, SpielSicht sicht, String? meinTeam) =>
       _ => t.ehrungMehrere,
     };
 
-/// The end of a game: winners, standing and all rounds. What the ceremony on the stage showed stands here again.
+/// The end of a game: winners, standing and all rounds. What the ceremony on the stage showed stands here again,
+/// and every round opens with its full report: the last one goes straight to this page.
 class SiegerehrungSeite extends StatelessWidget {
   const new({required this.sicht, required this.meinTeam, super.key});
 
@@ -86,6 +90,17 @@ class SiegerehrungSeite extends StatelessWidget {
                 wert: r.gesamt == null
                     ? t.ehrungZaehltNicht
                     : zeitGenau(t, r.gesamt!),
+                // With large text the row leaves its arrow out, but here nothing else says that it opens
+                hinten: grosseSchrift(context)
+                    ? const Icon(Icons.chevron_right)
+                    : null,
+                onTap: () => unawaited(
+                  zeigeBlatt<void>(
+                    context,
+                    titel: t.ehrungRunde(r.nr),
+                    inhalt: (_) => RundenBericht(sicht: sicht, runde: r),
+                  ),
+                ),
               ),
           ],
         ),

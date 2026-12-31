@@ -299,6 +299,14 @@ void reise(String rolle) {
     await seite('Stand bisher');
     expect(find.text('3 Fragen gestellt'), findsOneWidget);
     expect(find.text('Touristenfluch'), findsOneWidget);
+    // What stands on the page; `reise.py` compares it with the result of the server
+    melde(
+      '${rolle}_ergebnis',
+      jsonEncode([
+        for (final text in tester.widgetList<Text>(find.byType(Text)))
+          ?text.data,
+      ]),
+    );
     melde('${rolle}_gefragt');
 
     // The app stays open; meanwhile the disclaimer gets a new version, which must not stand in front

@@ -1,11 +1,17 @@
 """Points and places with examples calculated by hand (BA-15/T11)."""
 
+import json
+import os
+from pathlib import Path
+
 from spielhilfe import Partie
 from test_spielregeln import abgelehnt, ergebnis, regel
 
 from schnapp.live.sichtbar import sicht
 from schnapp.spiel import wertung
 from schnapp.spiel import zustand as zs
+
+VORLAGE = Path(__file__).parents[2] / "app/test/spiel/versus_ende.json"
 
 
 def runde(p, minuten, finder="", zone="", karten=()):
@@ -73,6 +79,13 @@ def test_versus_by_hand():
         "c": (3, 33, 75, 54),
     }
     assert sieger(p) == ["b"]
+    # The app shows the same game in `fund_test.dart`; renew after a wanted change: SCHNAPP_VORLAGE=1
+    gesendet = sicht(p.z, "b")
+    felder = ("modus", "phase", "ende_grund", "teams", "spieler", "ergebnisse", "wertung", "sieger")
+    vorlage = {f: gesendet[f] for f in (*felder, "runde", "naechstes_team")}
+    if os.environ.get("SCHNAPP_VORLAGE"):
+        VORLAGE.write_text(json.dumps(vorlage, ensure_ascii=False, indent=2) + "\n")
+    assert json.loads(VORLAGE.read_text()) == vorlage
 
 
 @regel("S-154")
@@ -111,6 +124,36 @@ def test_coming_while_the_find_is_settled_brings_nothing():
     p.tue("fund_bestaetigen", "a1", von="b")
     p.warte(minutes=1)
     assert sicht(p.z, "d")["ergebnisse"][-1]["suchpunkte"] == {"b": 100, "c": 0, "d": 0}
+
+
+@regel("S-153")
+def test_a_withdrawn_first_claim_brings_no_late_comer_into_the_zone():
+    """b was there first and withdraws, c walks up meanwhile, d is confirmed: c gains nothing."""
+
+    def punkte(*, streit, danach=0):
+        p = Partie("abcde", "versus").suchen()
+        p.lage("e", True)
+        p.warte(minutes=10)
+        p.tue("fund_melden", "b1")
+        if streit:
+            p.tue("fund_bestreiten", "a1", von="b")
+            p.warte(minutes=10)
+        p.lage("c", True)
+        if not streit:  # d claims while the claim of b still stands
+            p.tue("fund_melden", "d1")
+        p.tue("fund_zurueckziehen", "b1")
+        p.warte(seconds=danach)
+        if streit:
+            p.tue("fund_melden", "d1")
+        p.tue("fund_bestaetigen", "a1", von="d")
+        p.warte(minutes=1)
+        assert p.neu_aufgebaut() == p.z
+        return sicht(p.z, "a")["ergebnisse"][-1]["suchpunkte"]
+
+    assert punkte(streit=False) == {"b": 0, "c": 0, "d": 100, "e": 50}
+    assert punkte(streit=True) == {"b": 0, "c": 0, "d": 100, "e": 50}
+    # Much later it is a find of its own, and c was there before it
+    assert punkte(streit=True, danach=61) == {"b": 0, "c": 50, "d": 100, "e": 50}
 
 
 @regel("S-153", "S-72")
@@ -242,12 +285,19 @@ def test_what_the_app_needs_to_settle_a_find():
 
 
 def test_results_from_before_the_scoring():
-    p = Partie("abc", "versus")
-    runde(p, 10, "b")
+    p = Partie("abc", "versus").suchen()
+    p.gib("veto-1")
+    p.tue("frage_stellen", "b1", art="radar")
+    p.tue("karte_spielen", "a1", karte="veto-1", fuer="b")
+    p.warte(minutes=10)
+    p.finden("b")
+    p.warte(minutes=1)
+    neu = dict(ergebnis(p))
+    assert neu["fragen"] and neu["gespielt"] == ["veto-1"]
     for e in p.verlauf:
         if e.art == "runde_beendet":
             for feld in ("sucher", "gesucht", "fragen", "gespielt"):
                 del e.daten["ergebnis"][feld]
     alt = p.neu_aufgebaut()
-    assert alt.phase == zs.WECHSEL and alt.runden[0]["sucher"] == ["b", "c"]
+    assert alt.phase == zs.WECHSEL and alt.runden[0] == neu
     assert sicht(alt, "a")["wertung"] == sicht(p.z, "a")["wertung"]

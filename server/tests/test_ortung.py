@@ -168,7 +168,7 @@ def test_hiders_stay_at_their_place_in_the_final_phase():
     assert p.versteckt() > uhr and p.z.laeuft()  # a warning, nothing else
     assert sicht(p.z, "a")["runde"]["vom_platz"] is True
     assert "vom_platz" not in str(sicht(p.z, "b"))
-    assert arten(gehen(p, "a1", strecke(320, 210, ab=15))) == ["platz_betreten"]
+    assert arten(gehen(p, "a1", [*strecke(320, 210, ab=15), (120, 210, 0, 10)])) == ["platz_betreten"]
     # The old place is inaccessible: the reported one counts from now on
     p.tue("versteck_wechseln", "a1", ort=ort(320))
     assert arten(gehen(p, "a1", strecke(210, 320, ab=15)))[-1:] in ([], ["platz_betreten"])
@@ -178,6 +178,21 @@ def test_hiders_stay_at_their_place_in_the_final_phase():
     assert p.z.phase == zs.SUCHEN and p.z.runde.platz is None
     assert gehen(p, "a1", strecke(320, 0, ab=15)) == []
     assert p.neu_aufgebaut() == p.z
+
+
+@regel("S-150")
+def test_rough_locations_do_not_end_the_warning():
+    p = gestartet()
+    p.warte(minutes=2)
+    p.tue("standort", "a1", ort=ort(0, genau=80))
+    gehen(p, "b1", strecke(3000, 100, tempo=20, ab=15))
+    assert p.z.phase == zs.ENDPHASE and p.z.runde.platz == ort(0, genau=80)
+    assert arten(gehen(p, "a1", strecke(0, 200, ab=15))) == ["platz_verlassen"]
+    # Far away, though the accuracies together would cover the way; then near, but too rough to say
+    assert gehen(p, "a1", [(s, 170, 0, 80) for s in (15, 30, 45)]) == []
+    assert gehen(p, "a1", [(s, 10, 0, 80) for s in (15, 30, 45)]) == []
+    assert p.z.runde.vom_platz
+    assert arten(gehen(p, "a1", [(s, 20, 0, 15) for s in (15, 30)])) == ["platz_betreten"]
 
 
 @regel("S-150")

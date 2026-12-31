@@ -1,14 +1,18 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:schnapp/galerie/galerie_teile.dart';
+import 'package:schnapp/gestaltung/bausteine/flaeche.dart';
 import 'package:schnapp/gestaltung/bewegung.dart';
 import 'package:schnapp/gestaltung/signal.dart';
 import 'package:schnapp/l10n/texte.dart';
 import 'package:schnapp/live/schnittstelle.g.dart';
 import 'package:schnapp/spiel/ergebnis.dart';
+import 'package:schnapp/spiel/ergebnis_teile.dart';
 import 'package:schnapp/spiel/grosse_momente.dart';
 
 import '../gestaltung/bildzeit_hilfe.dart';
@@ -220,7 +224,7 @@ void main() {
     await u.imSpiel(tester, nachRunde());
     for (final text in [
       'Team Die schnellen Dachse war versteckt',
-      'Gefunden von: Füchse und Igel',
+      'Gefunden von: Füchse',
       '1 Std. 10 Min. 5 Sek.',
       '+ 15 Min.',
       '1 Std. 25 Min. 5 Sek.',
@@ -283,6 +287,101 @@ void main() {
     expect(find.text('Verstecken: 100 · Suchen: 75'), findsOneWidget);
     await tippe(tester, 'Zur Startseite');
     expect(find.text('Neues Spiel'), findsOneWidget);
+    await u.ende(tester);
+  });
+
+  /// Written by `test_versus_by_hand` of the server: nothing in it is made up here.
+  Map<String, Object?> vomServer() {
+    final sicht = (jsonDecode(
+      File('test/spiel/versus_ende.json').readAsStringSync(),
+    ) as Map).cast<String, Object?>();
+    return {
+      ...lobby(),
+      ...sicht,
+      'spieler': {
+        ...sicht['spieler']! as Map<String, Object?>,
+        'k1': {'team': 'b'},
+      },
+    };
+  }
+
+  testWidgets('points of a whole game exactly as the server sent them', (
+    tester,
+  ) async {
+    final u = rundenUmgebung();
+    final sicht = vomServer();
+    await u.imSpiel(tester, sicht);
+    final t = lookupTexte(const Locale('de'));
+    // Calculated by hand in the test of the server
+    for (final (gesamt, teile) in [
+      ('83,5 Punkte', 'Verstecken: 67 · Suchen: 100'),
+      ('75 Punkte', 'Verstecken: 100 · Suchen: 50'),
+      ('54 Punkte', 'Verstecken: 33 · Suchen: 75'),
+    ]) {
+      expect(find.text(gesamt), findsOneWidget, reason: gesamt);
+      expect(find.text(teile), findsOneWidget, reason: teile);
+    }
+    final runden = (sicht['ergebnisse']! as List).cast<Map<String, Object?>>();
+    expect(runden, hasLength(3));
+    for (final r in runden) {
+      final zeile = find
+          .descendant(
+            of: find.byType(ZeilenGruppe).last,
+            matching: find.byType(Zeile),
+          )
+          .at((r['nr']! as int) - 1);
+      await tester.ensureVisible(zeile);
+      await tester.tap(zeile);
+      await echt(tester);
+      final bericht = find.byType(RundenBericht);
+      expect(find.text('Runde ${r['nr']}'), findsOneWidget);
+      final punkte = (r['suchpunkte']! as Map).cast<String, int>();
+      final teams = sicht['teams']! as Map;
+      for (final MapEntry(key: team, value: zahl) in punkte.entries) {
+        final sucher = tester.widget<Zeile>(
+          find.descendant(
+            of: bericht,
+            matching: find.widgetWithText(
+              Zeile,
+              (teams[team] as Map)['name'] as String,
+            ),
+          ),
+        );
+        expect(sucher.wert, t.punkte(zahl), reason: '${r['nr']} $team');
+        expect(
+          sucher.untertitel,
+          t.ergebnisFragen((r['fragen']! as Map)[team] as int? ?? 0),
+        );
+      }
+      Navigator.pop(tester.element(bericht));
+      await echt(tester);
+    }
+    await u.ende(tester);
+  });
+
+  testWidgets('the last round stays readable in full after the game', (
+    tester,
+  ) async {
+    final u = rundenUmgebung();
+    await u.imSpiel(tester, nachSpiel());
+    final zeile = find
+        .descendant(
+          of: find.byType(ZeilenGruppe).last,
+          matching: find.byType(Zeile),
+        )
+        .first;
+    await tester.ensureVisible(zeile);
+    await tester.tap(zeile);
+    await echt(tester);
+    for (final text in [
+      '3 Min. 0 Sek.',
+      '+ 15 Min.',
+      '4 Fragen gestellt',
+      'Veto, 2 × Treppenfluch',
+      '+10 Minuten, +5 Minuten, Veto',
+    ]) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
     await u.ende(tester);
   });
 

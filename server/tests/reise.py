@@ -19,11 +19,17 @@ from test_spiele import KREIS, Leute, leute  # noqa: F401
 
 from schnapp import hinweis
 from schnapp.reichweite import erreichbar, runden
-from schnapp.spiel import karten
+from schnapp.spiel import karten, wertung
 
 FLUTTER = os.environ.get("SCHNAPP_FLUTTER", str(Path.home() / ".cache/flutter-3.47.5/flutter/bin"))
 APP = Path(__file__).parents[2] / "app"
 ROLLEN = ("host", "gast")
+
+
+def genau(sekunden):
+    """As the app writes a time."""
+    h, m, s = int(sekunden) // 3600, int(sekunden) // 60 % 60, int(sekunden) % 60
+    return " ".join([f"{h} Std."] * (h > 0) + [f"{m} Min."] * (h + m > 0) + [f"{s} Sek."])
 
 
 class Fahrplan:
@@ -113,6 +119,14 @@ async def test_two_phones_from_the_invitation_to_the_start(
                 arten = [a for (a,) in leute.sql("SELECT kind FROM events ORDER BY seq")]
                 assert arten.index("fluch_verhaengt") < arten.index("fluch_beendet")
                 assert arten[-3:] == ["fund_gemeldet", "fund_bestaetigt", "runde_beendet"]
+                ((ergebnis,),) = leute.sql(
+                    "SELECT payload->'ergebnis' FROM events WHERE kind = 'runde_beendet'"
+                )
+                assert ergebnis["ende"] == "gefunden" and wertung.zeit_s(ergebnis) > 0
+                erwartet = {genau(ergebnis["versteckt_s"]), genau(wertung.zeit_s(ergebnis))}
+                for rolle in ROLLEN:
+                    texte = json.loads(await bis(f"{rolle}_ergebnis"))
+                    assert erwartet <= set(texte), (rolle, erwartet, texte)
                 monkeypatch.setattr(hinweis, "VERSION", 2)
                 (tmp_path / "neue_fassung").touch()
                 for rolle in ROLLEN:

@@ -37,7 +37,7 @@ FRISCH = timedelta(minutes=1)  # older on arrival: says nothing about the zone n
 SPRUNG_M, SPRUNG_M_S, SPRUNG_FRIST = 500, 100, timedelta(minutes=2)  # farther and faster: a wrong fix
 FAHRT_M_S, HALT_M_S = 7, 3  # faster: in a vehicle; slower: it stands or they walk
 TEMPO_GENAU_M, TEMPO_ABSTAND = 50, (timedelta(seconds=10), timedelta(minutes=2))
-PLATZ_WEG_M, PLATZ_DA_M = 50, 25  # beyond the accuracy of both locations: left the place, back again (S-150)
+PLATZ_WEG_M, PLATZ_DA_M = 50, 25  # left beyond the accuracy of both; back as measured (S-150)
 GASTGEBER_FRIST = timedelta(minutes=10)
 MINDESTREST = timedelta(hours=1)
 # A colour always brings its symbol (D-29); the app draws the same pairs (`teams.dart`)
@@ -766,8 +766,11 @@ class Spiel:
         platz = self.z.runde.platz
         if platz is None or self.z.phase != zs.ENDPHASE:
             return None
-        weg = entfernung_m(platz, ort) - _genau_m(platz) - _genau_m(ort)
-        return zs.WEG if weg > PLATZ_WEG_M else zs.DA if weg <= PLATZ_DA_M else None
+        weg, genau = entfernung_m(platz, ort), _genau_m(ort)
+        if weg - _genau_m(platz) - genau > PLATZ_WEG_M:
+            return zs.WEG
+        # The accuracy excuses nobody here: a rough location does not show that they are back
+        return zs.DA if weg <= PLATZ_DA_M and genau <= PLATZ_WEG_M else None
 
     def _tempo(self, t: zs.Team, spieler: str, ort: Ort, zeit: datetime) -> str | None:
         """Fast only if it is certain in spite of the accuracy (S-24)."""
