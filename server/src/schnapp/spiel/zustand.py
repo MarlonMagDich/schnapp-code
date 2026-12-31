@@ -131,7 +131,7 @@ class Fund:
     spielzeit: timedelta  # game clock at the real time, for scoring (S-95)
     eingang: timedelta  # game clock when the server received it, for the window (S-63)
     versteckt: timedelta
-    in_zone: tuple[str, ...] = ()  # teams there at this moment (S-153)
+    zone_um: datetime | None = None  # the moment whose zone counts for the points (S-153)
     stand: str = "offen"  # offen, streit, bestaetigt
 
 
@@ -181,6 +181,7 @@ class Runde:
     gestanden: timedelta = NULL
     standzeiten: list[tuple[timedelta, timedelta]] = field(default_factory=list)  # adds up to `gestanden`
     in_zone: set[str] = field(default_factory=set)
+    zone_verlauf: list[tuple[datetime, tuple[str, ...]]] = field(default_factory=list)  # from when, teams
     platz: Ort | None = None  # where the hiders have to stay during the final phase (S-150)
     platz_lage: str | None = None  # last one judged: da, weg
     vom_platz: bool = False
@@ -191,8 +192,8 @@ class Runde:
     antworten: list[Antwort] = field(default_factory=list)
     thermometer: dict[str, Ort | None] = field(default_factory=dict)  # running ones: team and start
     funde: dict[str, Fund] = field(default_factory=dict)
-    verworfen: dict[str, timedelta] = field(default_factory=dict)  # last claim of a team that fell away
-    fund_zone: tuple[str, ...] = ()  # teams in the zone at the first claim of the present find (S-153)
+    verworfen: dict[str, tuple[timedelta, datetime]] = field(default_factory=dict)  # last fallen claim
+    fund_ab: tuple[timedelta, datetime] | None = None  # first claim of this find: game clock, real
     hand: list[str] = field(default_factory=list)
     hand_extra: int = 0
     gemischt: bool = False  # the deck of this round exists
@@ -227,6 +228,16 @@ class Runde:
 
     def ablegen(self, karten_: list[str]) -> None:
         self.abgelegt += [k for k in karten_ if not karten.ist_kopie(k)]
+
+    def zone_setzen(self, zeit: datetime, teams: set[str]) -> None:
+        """Seekers in the zone from `zeit` on, as measured: claims may arrive much later (S-153)."""
+        if self.zone_verlauf:
+            zeit = max(zeit, self.zone_verlauf[-1][0])
+        self.in_zone = teams
+        self.zone_verlauf.append((zeit, tuple(sorted(teams))))
+
+    def in_zone_um(self, zeit: datetime) -> tuple[str, ...]:
+        return next((teams for ab, teams in reversed(self.zone_verlauf) if ab <= zeit), ())
 
     def offene_funde(self) -> dict[str, Fund]:
         return {t: f for t, f in self.funde.items() if f.stand != "bestaetigt"}
@@ -438,7 +449,7 @@ def _team_ausgeschieden(z: Zustand, e: Ereignis) -> None:
     if z.runde is not None:
         z.runde.fragen.pop(e.team, None)
         z.runde.thermometer.pop(e.team, None)
-        z.runde.in_zone.discard(e.team)
+        z.runde.zone_setzen(e.zeit, z.runde.in_zone - {e.team})
         z.runde.flueche = {nr: f for nr, f in z.runde.flueche.items() if f.fuer != e.team}
         if e.team in z.runde.offene_funde():
             del z.runde.funde[e.team]
@@ -543,7 +554,7 @@ def _verkehrsmittel(z: Zustand, e: Ereignis) -> None:
 def _mitte_gesetzt(z: Zustand, e: Ereignis) -> None:
     z.runde.mitte_gesetzt, z.runde.mitte = True, e.ort
     z.runde.ausserhalb_seit = None  # measured anew from the new centre
-    z.runde.in_zone.clear()
+    z.runde.zone_setzen(e.zeit, set())
     z.runde.lagen.clear()
     # Pressed during the standstill it names the missing place, before that it is only a centre (S-23, S-96)
     if e.team in z.ohne_standort and e.zeit >= z.steht_ab():
@@ -595,12 +606,12 @@ def _zone_betreten(z: Zustand, e: Ereignis) -> None:
 
 @_bei("sucher_in_zone")
 def _sucher_in_zone(z: Zustand, e: Ereignis) -> None:
-    z.runde.in_zone.add(e.team)
+    z.runde.zone_setzen(e.zeit, z.runde.in_zone | {e.team})
 
 
 @_bei("sucher_aus_zone")
 def _sucher_aus_zone(z: Zustand, e: Ereignis) -> None:
-    z.runde.in_zone.discard(e.team)
+    z.runde.zone_setzen(e.zeit, z.runde.in_zone - {e.team})
 
 
 @_bei("endphase_begonnen")
@@ -717,7 +728,7 @@ def _umzug_begonnen(z: Zustand, e: Ereignis) -> None:
     r.versteck_ende = jetzt + timedelta(minutes=e.daten["minuten"])
     r.mitte, r.mitte_gesetzt, r.mitte_statt_ort = None, False, False
     r.verlaengert, r.im_verkehrsmittel, r.gefahren, r.tempo = False, False, False, None
-    r.in_zone.clear()
+    r.zone_setzen(e.zeit, set())
     r.lagen.clear()
     r.platz, r.platz_lage, r.vom_platz = None, None, False
     r.fragen.clear()
@@ -763,12 +774,14 @@ def _treppen_gewaehlt(z: Zustand, e: Ereignis) -> None:
 @_bei("fund_gemeldet")
 def _fund_gemeldet(z: Zustand, e: Ereignis) -> None:
     r, jetzt = z.runde, z.spielzeit()
-    frueh = max(r.suche_ab, r.verworfen.get(e.team, NULL))
-    damals = min(max(z.spielzeit_damals(e.zeit), frueh), jetzt)
-    # Whoever came while an earlier claim was being settled gains nothing, also if that one fell away (S-153)
-    if not r.funde and all(jetzt - weg > FUND_NACHLAUF for weg in r.verworfen.values()):
-        r.fund_zone = tuple(sorted(r.in_zone))
-    r.funde[e.team] = Fund(z.zeit, damals, jetzt, z.versteckt_damals(damals), r.fund_zone)
+    weg, weg_um = r.verworfen.get(e.team, (NULL, e.zeit))
+    damals = min(max(z.spielzeit_damals(e.zeit), r.suche_ab, weg), jetzt)
+    # Whoever came while an earlier claim was being settled gains nothing, also if that one fell away. A claim
+    # that arrives late may still be the earlier one (S-153)
+    dasselbe = r.funde or any(damals - w <= FUND_NACHLAUF for w, _ in r.verworfen.values())
+    if not dasselbe or damals < r.fund_ab[0]:
+        r.fund_ab = damals, max(e.zeit, weg_um)
+    r.funde[e.team] = Fund(z.zeit, damals, jetzt, z.versteckt_damals(damals), r.fund_ab[1])
 
 
 @_bei("fund_bestritten")
@@ -780,7 +793,7 @@ def _fund_bestritten(z: Zustand, e: Ereignis) -> None:
 @_bei("fund_verworfen")
 def _fund_verworfen(z: Zustand, e: Ereignis) -> None:
     del z.runde.funde[e.daten["von"]]
-    z.runde.verworfen[e.daten["von"]] = z.spielzeit()
+    z.runde.verworfen[e.daten["von"]] = z.spielzeit(), z.zeit
     z._streit_pruefen()
 
 

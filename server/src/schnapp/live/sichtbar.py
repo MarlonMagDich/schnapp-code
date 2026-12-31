@@ -643,7 +643,8 @@ ZUSTAND: dict[str, str | None] = {
     "Runde.gestanden": "runde.gestanden_s",
     "Runde.standzeiten": None,
     "Runde.verworfen": None,
-    "Runde.fund_zone": None,  # in the points of the result
+    "Runde.fund_ab": None,
+    "Runde.zone_verlauf": None,  # in the points of the result
     "Runde.in_zone": "runde.sucher_in_zone",
     "Runde.platz": None,  # the hiders are there themselves
     "Runde.platz_lage": None,
@@ -697,7 +698,7 @@ ZUSTAND: dict[str, str | None] = {
     "Fund.spielzeit": "runde.funde",
     "Fund.eingang": "runde.funde",
     "Fund.versteckt": "runde.funde",  # to seekers without the stopped time of the hiders
-    "Fund.in_zone": None,
+    "Fund.zone_um": None,
     "Fund.stand": "runde.funde",
 }
 

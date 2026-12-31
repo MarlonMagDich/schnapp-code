@@ -38,7 +38,8 @@ class RundenBericht extends StatelessWidget {
         ),
         const SizedBox(height: Abstand.m),
         Text(_ausgang(t)),
-        if (runde.zaehlt) ..._einzeln(context, t),
+        // Also of a round that does not count: `_ausgang` says so (S-155, S-157)
+        ..._einzeln(context, t),
       ],
     );
   }
@@ -60,7 +61,8 @@ class RundenBericht extends StatelessWidget {
         Zeile(t.ergebnisZeit, wert: zeitGenau(t, runde.versteckt)),
         if (runde.zeitbonus > 0) ...[
           Zeile(t.ergebnisBonus, wert: '+ ${t.genauMinuten(runde.zeitbonus)}'),
-          Zeile(t.ergebnisGesamt, wert: zeitGenau(t, runde.gesamt!)),
+          if (runde.gesamt case final gesamt?)
+            Zeile(t.ergebnisGesamt, wert: zeitGenau(t, gesamt)),
         ],
         if (runde.gestanden > Duration.zero)
           Zeile(

@@ -448,10 +448,10 @@ class Spiel:
         versteckt, finder, in_zone = z.versteckt(zeit), [], r.in_zone
         if funde:
             ende = "gefunden"
-            erster = min(funde.values(), key=lambda f: f.spielzeit)
+            erster = min(funde.values(), key=lambda f: (f.spielzeit, f.eingang))
             versteckt = erster.versteckt
             # Whoever comes while a find is being settled was not there before (S-153)
-            in_zone = min(funde.values(), key=lambda f: f.eingang).in_zone
+            in_zone = r.in_zone_um(erster.zone_um)
             # Versus refused later claims on arrival; Klassisch ends with the first confirmation (S-63)
             finder = sorted(funde)
         gestanden = r.gestanden + (

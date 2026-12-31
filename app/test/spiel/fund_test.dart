@@ -385,6 +385,62 @@ void main() {
     await u.ende(tester);
   });
 
+  testWidgets('rounds that do not count open with all their details too', (
+    tester,
+  ) async {
+    for (final (ende, satz) in [
+      ('abgebrochen', 'Die Runde wurde abgebrochen und zählt nicht.'),
+      ('wiederholt', 'Die letzte Runde zählt nicht und wird wiederholt.'),
+    ]) {
+      final u = rundenUmgebung();
+      final spiel = nachSpiel();
+      final [erste as Map<String, Object?>, ...rest] =
+          spiel['ergebnisse']! as List;
+      await u.imSpiel(tester, {
+        ...spiel,
+        'ergebnisse': [
+          {
+            ...erste,
+            'ende': ende,
+            'finder': <String>[],
+            'gestanden_s': 125,
+            'zeit_s': null,
+            'suchpunkte': null,
+          },
+          ...rest,
+        ],
+      });
+      final zeile = find
+          .descendant(
+            of: find.byType(ZeilenGruppe).last,
+            matching: find.byType(Zeile),
+          )
+          .first;
+      await tester.ensureVisible(zeile);
+      await tester.tap(zeile);
+      await echt(tester);
+      final bericht = find.byType(RundenBericht);
+      for (final text in [
+        satz,
+        '2 Min. 5 Sek.',
+        '4 Fragen gestellt',
+        'Veto, 2 × Treppenfluch',
+        '+10 Minuten, +5 Minuten, Veto',
+      ]) {
+        expect(
+          find.descendant(of: bericht, matching: find.text(text)),
+          findsOneWidget,
+          reason: '$ende: $text',
+        );
+      }
+      expect(
+        find.descendant(of: bericht, matching: find.text('Zusammen')),
+        findsNothing,
+      );
+      await u.ende(tester);
+    }
+  });
+
   testWidgets('ended early: standing without winner and ceremony', (
     tester,
   ) async {

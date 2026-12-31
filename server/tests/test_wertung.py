@@ -138,6 +138,7 @@ def test_a_withdrawn_first_claim_brings_no_late_comer_into_the_zone():
         if streit:
             p.tue("fund_bestreiten", "a1", von="b")
             p.warte(minutes=10)
+        p.warte(seconds=1)
         p.lage("c", True)
         if not streit:  # d claims while the claim of b still stands
             p.tue("fund_melden", "d1")
@@ -154,6 +155,44 @@ def test_a_withdrawn_first_claim_brings_no_late_comer_into_the_zone():
     assert punkte(streit=True) == {"b": 0, "c": 0, "d": 100, "e": 50}
     # Much later it is a find of its own, and c was there before it
     assert punkte(streit=True, danach=61) == {"b": 0, "c": 50, "d": 100, "e": 50}
+
+
+@regel("S-153", "S-95")
+def test_a_late_claim_counts_with_the_zone_of_its_real_time():
+    """b finds them in a dead zone, c walks up and e leaves before the server hears of it."""
+
+    def punkte(*, zuerst=""):
+        p = Partie("abcde", "versus").suchen()
+        p.lage("e", True)
+        p.warte(minutes=10)  # b claims now, unheard
+        p.warte(minutes=2)
+        p.lage("c", True)
+        p.lage("e", False)
+        p.warte(minutes=3)
+        if zuerst:  # heard first, though it was later
+            p.tue("fund_melden", f"{zuerst}1")
+        p.tue("fund_melden", "b1", vor=300)
+        for team in filter(None, (zuerst, "b")):
+            p.tue("fund_bestaetigen", "a1", von=team)
+        p.warte(minutes=1)
+        assert p.neu_aufgebaut() == p.z
+        return sicht(p.z, "a")["ergebnisse"][-1]["suchpunkte"]
+
+    assert punkte() == {"b": 100, "c": 0, "d": 0, "e": 50}
+    assert punkte(zuerst="d") == {"b": 100, "c": 0, "d": 100, "e": 50}
+
+
+@regel("S-153")
+def test_a_location_heard_after_the_claim_counts_from_when_it_was_measured():
+    p = Partie("abc", "versus").suchen()
+    p.warte(minutes=10)
+    p.tue("fund_melden", "b1", vor=5)
+    mitte = p.z.runde.mitte
+    for vor in (30, 20):
+        p.tue("standort", p.z.teams["c"].ortungshandy, vor=vor, ort=mitte)
+    p.tue("fund_bestaetigen", "a1", von="b")
+    p.warte(minutes=1)
+    assert sicht(p.z, "a")["ergebnisse"][-1]["suchpunkte"] == {"b": 100, "c": 50}
 
 
 @regel("S-153", "S-72")
