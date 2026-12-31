@@ -92,6 +92,19 @@ void main() {
       await u.ende(tester);
     });
 
+    testWidgets('a switched-off time bonus is not counted', (tester) async {
+      final u = await verstecker(
+        tester,
+        hand: ['zeit10-1', 'zeit5-1'],
+        mehr: {'zeitbonus_min': 5},
+      );
+      expect(
+        find.textContaining('Zeitbonus gerade: +5 Minuten'),
+        findsOneWidget,
+      );
+      await u.ende(tester);
+    });
+
     testWidgets('without a question Veto says why it cannot be played', (
       tester,
     ) async {

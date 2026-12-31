@@ -45,7 +45,7 @@ async def test_two_phones_from_the_invitation_to_the_start(
         httpx.AsyncClient(base_url=f"http://127.0.0.1:{app.state.port}") as c,
     ):
         # Every draw is the same curse, so that both phones know what comes
-        app.state.ablage._karten_aus = frozenset(karten.KARTEN) - {"touristenfluch"}
+        app.state.ablage.karten_aus = frozenset(karten.KARTEN) - {"touristenfluch"}
         leute = Leute(c, firebase, database)
         await leute.konto("mia")
         await leute.konto("ben", version=None)

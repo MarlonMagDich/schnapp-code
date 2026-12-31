@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from schnapp.spiel import modi
+from schnapp.spiel import karten, modi
 from schnapp.spiel import zustand as zs
 from schnapp.spiel.zustand import Antwort, Ereignis, Ort, Zustand
 
@@ -26,6 +26,7 @@ class Blick:
 
     z: Zustand
     team: str | None
+    karten_aus: frozenset[str] = frozenset()  # switched off in the configuration
 
     @property
     def verstecker(self) -> bool:
@@ -81,8 +82,13 @@ def _fluch_ende(b: Blick, e: Ereignis) -> bool:
     """A team that excludes stairs is free at once and alone knows it; for the hiders the curse ends at its
     usual time, and of that the team hears nothing (S-140)."""
     if b.verstecker:
-        return e.daten["grund"] != "ausgeschlossen"
+        return not e.daten.get("privat")
     return _verfluchtes_team(b, e) and not e.daten.get("erlassen")
+
+
+def _fluch_grund(b: Blick, e: Ereignis) -> bool:
+    """Histories from before `privat` tell the hiders of the end, not that the team cannot climb stairs."""
+    return not b.verstecker or e.daten["grund"] != "ausgeschlossen"
 
 
 def _thermometer(b: Blick, e: Ereignis) -> bool:
@@ -228,8 +234,9 @@ EREIGNISSE: dict[str, Regel] = {
             "nr": _ZAHL,
             "art": _TEXT,
             "fuer": _TEXT,
-            "grund": _TEXT,
+            "grund": Feld("String", _fluch_grund),
             "erlassen": None,
+            "privat": None,
             "foto": Feld("Object", form=_antwort_teil),
         },
     ),
@@ -454,6 +461,8 @@ RUNDE: dict[str, Wert] = {
     "flueche": Wert("List<dynamic>", _flueche),
     "beweise": Wert("List<dynamic>", _beweise),
     "hand": Wert("List<String>", lambda b: list(b.z.runde.hand), _verborgen),
+    # What the hand would count now; without cards switched off (S-145)
+    "zeitbonus_min": Wert("int", lambda b: karten.zeitbonus_min(b.z.runde.hand, b.karten_aus), _verborgen),
     "handlimit": Wert("int", lambda b: b.z.regeln.handkarten + b.z.runde.hand_extra, _verborgen),
     "ziehungen": Wert("List<dynamic>", _ziehungen, _verborgen),
 }
@@ -515,9 +524,9 @@ SICHT: dict[str, Wert] = {
 }
 
 
-def sicht(z: Zustand, team: str | None) -> dict[str, Any]:
+def sicht(z: Zustand, team: str | None, karten_aus: frozenset[str] = frozenset()) -> dict[str, Any]:
     """The state as `team` may know it."""
-    blick = Blick(z, team)
+    blick = Blick(z, team, karten_aus)
     return {name: w.lies(blick) for name, w in SICHT.items() if w.wer(blick)}
 
 

@@ -72,7 +72,7 @@ class Zentrale:
             return verbindung, tisch.strom
 
     async def _laden(self, spiel: UUID) -> Strom:
-        strom = Strom()
+        strom = Strom(self.ablage.karten_aus)
         async with self.ablage.pool.connection() as conn, conn.transaction():
             async for e in lesen(conn, spiel):
                 strom.anwenden(e)

@@ -58,7 +58,7 @@ class Hand extends ConsumerWidget {
     final ordnung = ref.read(handOrdnungProvider.notifier);
     final karten = ordnung.ordnen(handAus(sicht.runde));
     final limit = handlimitAus(sicht.runde);
-    final bonus = karten.fold(0, (summe, k) => summe + k.bonus);
+    final bonus = zeitbonusAus(sicht.runde);
     final leise = Theme.of(context).textTheme.bodyMedium
         ?.copyWith(color: Farben.of(context).gedaempft);
     void oeffnen(Karte k) => unawaited(zeigeKarte(context, live, k));

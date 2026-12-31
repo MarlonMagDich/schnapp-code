@@ -702,10 +702,13 @@ def _fluch_verhaengt(z: Zustand, e: Ereignis) -> None:
 
 @_bei("fluch_beendet")
 def _fluch_beendet(z: Zustand, e: Ereignis) -> None:
-    if e.daten["grund"] == "ausgeschlossen":
+    """Without `privat` an opt-out is from an older version, which ended the curse for the hiders too. For a
+    short time one was private without saying so: then a second end follows."""
+    if e.daten.get("privat"):
         z.runde.flueche[e.daten["nr"]].erlassen = True
         return
-    fluch = z.runde.flueche.pop(e.daten["nr"])
+    if (fluch := z.runde.flueche.pop(e.daten["nr"], None)) is None:
+        return
     if (foto := e.daten.get("foto")) is not None:
         z.fotos[foto["foto"]] = (z.runde.team, fluch.fuer)
         beweis = {"nr": fluch.nr, "art": fluch.art, "fuer": fluch.fuer, "foto": foto["foto"]}

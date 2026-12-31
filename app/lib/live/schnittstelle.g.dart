@@ -295,6 +295,7 @@ extension type const RundeSicht(Map<String, dynamic> _json) {
   List<dynamic> get flueche => _json['flueche'] as List<dynamic>;
   List<dynamic> get beweise => _json['beweise'] as List<dynamic>;
   List<String>? get hand => (_json['hand'] as List?)?.cast<String>();
+  int? get zeitbonusMin => _json['zeitbonus_min'] as int?;
   int? get handlimit => _json['handlimit'] as int?;
   List<dynamic>? get ziehungen => _json['ziehungen'] as List<dynamic>?;
 }
@@ -327,9 +328,9 @@ const kartenArten = <String, KartenArt>{
   'touristenfluch': KartenArt(code: 'touristenfluch', sorte: 'fluch', titel: 'Touristenfluch', text: 'Macht ein Gruppen-Selfie vor einer Sehenswürdigkeit. Bis das Foto verschickt ist, könnt ihr keine Frage stellen.', foto: true, sperrt: true),
   'schweigefluch': KartenArt(code: 'schweigefluch', sorte: 'fluch', titel: 'Schweigefluch', text: '15 Minuten lang könnt ihr keine Frage stellen.', dauerMin: 15, sperrt: true),
   'wurzelfluch': KartenArt(code: 'wurzelfluch', sorte: 'fluch', titel: 'Wurzelfluch', text: '15 Minuten lang in kein Fahrzeug einsteigen. Wer schon mitfährt, darf sitzen bleiben. Gehen und Warten ist erlaubt.', dauerMin: 15),
-  'fluesterfluch': KartenArt(code: 'fluesterfluch', sorte: 'fluch', titel: 'Flüsterfluch', text: '20 Minuten lang nur flüstern. Im Straßenverkehr und im Notfall sprecht ihr normal.', dauerMin: 20),
+  'fluesterfluch': KartenArt(code: 'fluesterfluch', sorte: 'fluch', titel: 'Flüsterfluch', text: '20 Minuten lang nur flüstern. Wenn es wichtig ist, sprecht ihr normal, zum Beispiel im Straßenverkehr oder im Notfall.', dauerMin: 20),
   'gaensefluch': KartenArt(code: 'gaensefluch', sorte: 'fluch', titel: 'Gänsefluch', text: '15 Minuten lang geht ihr hintereinander wie die Gänse.', dauerMin: 15),
-  'reimfluch': KartenArt(code: 'reimfluch', sorte: 'fluch', titel: 'Reimfluch', text: '15 Minuten lang muss sich reimen, was ihr zueinander sagt. Im Straßenverkehr und im Notfall sprecht ihr normal.', dauerMin: 15),
+  'reimfluch': KartenArt(code: 'reimfluch', sorte: 'fluch', titel: 'Reimfluch', text: '15 Minuten lang muss sich reimen, was ihr zueinander sagt. Wenn es wichtig ist, sprecht ihr normal, zum Beispiel im Straßenverkehr oder im Notfall.', dauerMin: 15),
   'kompassfluch': KartenArt(code: 'kompassfluch', sorte: 'fluch', titel: 'Kompassfluch', text: '10 Minuten lang dürft ihr keine Landkarte ansehen, auch nicht die in Schnapp. Schilder lesen und Leute fragen ist erlaubt.', dauerMin: 10),
   'baumfluch': KartenArt(code: 'baumfluch', sorte: 'fluch', titel: 'Baumfluch', text: 'Macht ein Foto, auf dem jemand von euch einen Baum umarmt. Bis das Foto verschickt ist, könnt ihr keine Frage stellen.', foto: true, sperrt: true),
   'statuenfluch': KartenArt(code: 'statuenfluch', sorte: 'fluch', titel: 'Statuenfluch', text: 'Stellt euch wie Statuen hin und macht ein Foto davon. Bis das Foto verschickt ist, könnt ihr keine Frage stellen.', foto: true, sperrt: true),

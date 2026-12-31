@@ -16,8 +16,8 @@ class Strom:
     """Follows the history with an own state. The numbers come only from the history and the filter, so they
     are the same after a restart. Whoever joins later gets messages from then on."""
 
-    def __init__(self) -> None:
-        self.z = Zustand()
+    def __init__(self, karten_aus: frozenset[str] = frozenset()) -> None:
+        self.z, self._karten_aus = Zustand(), karten_aus
         self._nachrichten: dict[str, list[dict[str, Any]]] = {}
         self._sichten: dict[str | None, dict[str, Any]] = {}
 
@@ -49,5 +49,5 @@ class Strom:
     def sicht(self, wer: str) -> dict[str, Any]:
         team = self.z.spieler[wer].team
         if team not in self._sichten:
-            self._sichten[team] = sichtbar.sicht(self.z, team)
+            self._sichten[team] = sichtbar.sicht(self.z, team, self._karten_aus)
         return self._sichten[team]

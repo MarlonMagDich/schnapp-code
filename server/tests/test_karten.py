@@ -12,6 +12,7 @@ from test_fragen import partie as mit_karte
 from test_spielregeln import abgelehnt, ergebnis, minuten
 
 from schnapp.live import sichtbar
+from schnapp.live.strom import Strom
 from schnapp.settings import Settings, SettingsError
 from schnapp.spiel import karten
 from schnapp.spiel import zustand as zs
@@ -443,6 +444,31 @@ def test_pause_and_night_rest_end_every_curse(stopp):
     assert p.neu_aufgebaut() == p.z
 
 
+@pytest.mark.parametrize("stopp", ["pause", "nachtruhe"])
+@regel("S-142")
+def test_curse_in_a_game_stopped_before_the_rule(stopp):
+    """Older versions kept a photo curse during the stop: it is gone before anybody asks again."""
+    p = Partie("abc", nachtruhe={"beginn": "13:00", "ende": "15:00"}).suchen()
+    p.bis(p.jetzt.replace(hour=10, minute=50))
+    p.spiele("baumfluch-1")
+    if stopp == "pause":
+        p.tue("pausieren", "a1")
+    else:
+        p.warte(minutes=10)
+    alt = [e for e in p.verlauf if e.art != "fluch_beendet"]
+    assert alt[-1].art == f"{stopp}_begonnen"
+    p.verlauf[:] = alt
+    p.spiel = Spiel.aus_verlauf(alt)
+    assert len(p.z.runde.flueche) == 2
+    if stopp == "pause":
+        assert p.tue("fortsetzen", "a1") == ["fluch_beendet"] * 2 + ["pause_beendet"]
+    else:
+        assert p.warte(hours=2) == ["fluch_beendet"] * 2 + ["nachtruhe_beendet"]
+    assert p.letztes("fluch_beendet").daten["grund"] == stopp
+    p.tue("frage_stellen", "b1", art="radar")
+    assert p.neu_aufgebaut() == p.z
+
+
 @regel("S-142")
 def test_curse_goes_on_during_a_move_and_ends_with_the_round():
     p = Partie(versteckzeit_min=20).suchen()
@@ -507,6 +533,27 @@ def test_stairs():
     p.suchen()
     gefragt(p, "a1")
     assert not any("treppen" in k for k in p.letztes("karten_gemischt").daten["stapel"])
+
+
+@regel("S-140")
+def test_stairs_opt_out_in_an_older_history():
+    p = Partie("abc", nachtruhe=None).suchen()
+    p.spiele("treppenfluch-1")
+    p.tue("treppen_waehlen", "c1", ohne=True)
+    ende = p.letztes("fluch_beendet")
+    assert ende.daten["privat"] and "privat" not in sichtbar.nachricht(p.z, ende, "c")["daten"]
+    p.warte(minutes=20)
+    for e in p.verlauf:
+        e.daten.pop("privat", None)
+    bis = p.verlauf.index(ende) + 1
+    # Before `privat` the curse was over for the hiders too, without the reason
+    z = Spiel.aus_verlauf(p.verlauf[:bis]).z
+    assert [f.fuer for f in z.runde.flueche.values()] == ["b"]
+    gesehen = sichtbar.nachricht(z, ende, "a")
+    assert gesehen["art"] == "fluch_beendet" and "grund" not in gesehen["daten"]
+    # A short-lived version wrote a second end after it
+    assert p.verlauf[-1].daten["grund"] == "zeit"
+    assert p.neu_aufgebaut().runde.flueche == {}
 
 
 # --- what others see, number of cards, switching off ---
@@ -609,6 +656,11 @@ def test_switched_off_in_a_running_game():
         p.tue("karten_waehlen", "a1", nr=ziehung.nr, karten=[])
     assert p.arten().count("karten_gemischt") > 1
     assert p.z.runde.hand == ["zeit10-1", "zeit5-1"]
+    strom = Strom(p.spiel.karten_aus)
+    for e in p.verlauf:
+        strom.anwenden(e)
+    assert strom.sicht("a1")["runde"]["zeitbonus_min"] == 5
+    assert "zeitbonus_min" not in strom.sicht("b1")["runde"]
     p.finden()
     assert ergebnis(p)["zeitbonus_min"] == 5
     assert p.neu_aufgebaut() == p.z

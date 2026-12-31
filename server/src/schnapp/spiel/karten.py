@@ -135,7 +135,8 @@ ALLE: tuple[Karte, ...] = (
         "fluesterfluch",
         "fluch",
         "Flüsterfluch",
-        "20 Minuten lang nur flüstern. Im Straßenverkehr und im Notfall sprecht ihr normal.",
+        "20 Minuten lang nur flüstern. Wenn es wichtig ist, sprecht ihr normal, zum Beispiel "
+        "im Straßenverkehr oder im Notfall.",
         2,
         dauer_min=20,
     ),
@@ -151,8 +152,8 @@ ALLE: tuple[Karte, ...] = (
         "reimfluch",
         "fluch",
         "Reimfluch",
-        "15 Minuten lang muss sich reimen, was ihr zueinander sagt. Im Straßenverkehr und im"
-        " Notfall sprecht ihr normal.",
+        "15 Minuten lang muss sich reimen, was ihr zueinander sagt. Wenn es wichtig ist, sprecht "
+        "ihr normal, zum Beispiel im Straßenverkehr oder im Notfall.",
         2,
         dauer_min=15,
     ),
@@ -203,6 +204,8 @@ def stapel(regeln: Regeln, *, ohne_treppen: bool, aus: Collection[str] = ()) -> 
     ]
 
 
-def zeitbonus_min(hand: Iterable[str]) -> int:
+def zeitbonus_min(hand: Iterable[str], aus: frozenset[str] = frozenset()) -> int:
     """Only what is on the hand at the end counts (S-134)."""
-    return sum(k.bonus_min * n for a, n in Counter(map(art, hand)).items() if (k := KARTEN.get(a)))
+    return sum(
+        k.bonus_min * n for a, n in Counter(map(art, hand)).items() if a not in aus and (k := KARTEN.get(a))
+    )

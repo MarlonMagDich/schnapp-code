@@ -324,6 +324,8 @@ class Spiel:
             if z.laeuft_seit is not None:
                 faellig.append((max(z.zeit, z.laeuft_seit + spielzeit - z.uhr_stand), rang, tun))
 
+        if r and r.flueche and z.stopps & {zs.PAUSE, zs.NACHTRUHE}:
+            faellig.append((z.zeit, 0, self._flueche_vorbei))
         if zs.SCHLUSS in z.stopps:
             if zs.NOTFALL not in z.stopps and not (r and r.offene_funde()):
                 faellig.append((z.zeit, 0, self._spielende))
@@ -380,7 +382,6 @@ class Spiel:
 
     def _nacht_beginnt(self) -> None:
         self._melde("nachtruhe_begonnen")
-        self._flueche_vorbei("nachtruhe")
 
     def _tagesende(self, regeln: Regeln, start: datetime) -> datetime:
         zone, ruhe = ZoneInfo(self.z.zeitzone), regeln.nachtruhe
@@ -463,7 +464,7 @@ class Spiel:
             "finder": finder,
             "in_zone": sorted(r.in_zone),
             "hand": list(r.hand),
-            "zeitbonus_min": karten.zeitbonus_min(self._eingeschaltet(r.hand)),
+            "zeitbonus_min": karten.zeitbonus_min(r.hand, self.karten_aus),
             "regeln_version": r.regeln_version,
         }
         # The running round still counts for its team here
@@ -1182,9 +1183,11 @@ class Spiel:
             daten["erlassen"] = True  # the team knows already
         self._melde("fluch_beendet", team=self.z.runde.team, spieler=spieler, daten=daten)
 
-    def _flueche_vorbei(self, grund: str) -> None:
-        """Pause and night rest end every curse, also one that waits for a photo (S-142)."""
-        for nr in list(self.z.runde.flueche) if self.z.runde else ():
+    def _flueche_vorbei(self) -> None:
+        """Pause and night rest end every curse, also one that waits for a photo (S-142). Due as long as the
+        game stands, so also in one that was stopped before this rule existed."""
+        grund = "pause" if zs.PAUSE in self.z.stopps else "nachtruhe"
+        for nr in list(self.z.runde.flueche):
             self._fluch_vorbei(nr, grund)
 
     @_aktion("sucher", _MIT_FLUCH, laufend=True, abschnitt=True)
@@ -1213,7 +1216,7 @@ class Spiel:
             for fluch in [
                 f for f in self.z.runde.flueche.values() if f.fuer == team and f.treppen and not f.erlassen
             ]:
-                self._fluch_vorbei(fluch.nr, "ausgeschlossen")
+                self._fluch_vorbei(fluch.nr, "ausgeschlossen", privat=True)
 
     # --- find ---
 
@@ -1275,7 +1278,6 @@ class Spiel:
         if zs.PAUSE in self.z.stopps:
             raise Abgelehnt("uhr_steht")
         self._melde("pause_begonnen", spieler=a.spieler)
-        self._flueche_vorbei("pause")
 
     @_aktion("gastgeber", _IM_SPIEL, abschnitt=True)
     def _fortsetzen(self, a: Aktion, _: str | None) -> None:

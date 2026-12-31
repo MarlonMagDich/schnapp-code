@@ -73,6 +73,11 @@ List<Karte> handAus(Map<String, dynamic>? runde) => [
   for (final k in runde?['hand'] as List? ?? const []) Karte(k as String),
 ];
 
+/// What the hand would count now. The server leaves out cards that are switched off (S-145).
+int zeitbonusAus(Map<String, dynamic>? runde) =>
+    (runde?['zeitbonus_min'] as num?)?.toInt() ??
+    handAus(runde).fold(0, (summe, k) => summe + k.bonus);
+
 int handlimitAus(Map<String, dynamic>? runde) =>
     (runde?['handlimit'] as num?)?.toInt() ?? 0;
 

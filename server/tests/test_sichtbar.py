@@ -123,7 +123,8 @@ def test_every_field_of_the_state_is_decided():
     )
     assert {f"{k.__name__}.{f.name}" for k in klassen for f in fields(k)} == set(s.ZUSTAND)
     namen = {*s.SICHT, *(f"runde.{n}" for n in s.RUNDE)}
-    assert {n for n in s.ZUSTAND.values() if n} == namen
+    berechnet = {"runde.zeitbonus_min"}  # from `runde.hand`
+    assert {n for n in s.ZUSTAND.values() if n} | berechnet == namen
 
 
 def test_unknown_things_stay_on_the_server(monkeypatch):
