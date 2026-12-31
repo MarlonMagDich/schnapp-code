@@ -112,6 +112,7 @@ async def test_two_phones_from_the_invitation_to_the_start(
                 assert antworten[0] == "nein" and "foto" in antworten[1] and antworten[2] == "gezeigt"
                 arten = [a for (a,) in leute.sql("SELECT kind FROM events ORDER BY seq")]
                 assert arten.index("fluch_verhaengt") < arten.index("fluch_beendet")
+                assert arten[-3:] == ["fund_gemeldet", "fund_bestaetigt", "runde_beendet"]
                 monkeypatch.setattr(hinweis, "VERSION", 2)
                 (tmp_path / "neue_fassung").touch()
                 for rolle in ROLLEN:

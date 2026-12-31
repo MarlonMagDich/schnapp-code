@@ -20,6 +20,7 @@ GEFUNDEN, WECHSEL, ENDE = "gefunden", "wechsel", "ende"
 WEITER, WIEDERHOLEN, BEENDEN = "weiter", "wiederholen", "beenden"  # after an emergency
 WIEDERHOLT = "wiederholt"  # such a round counts for nobody
 SUCHPHASEN = (SUCHEN, ENDPHASE)
+ENTSCHEID_FRIST = timedelta(minutes=5)  # after a claim, until the host may decide it (S-62)
 RUNDENPHASEN = (VERSTECKEN, SUCHEN, ENDPHASE, GEFUNDEN)
 
 # Reasons why all clocks stand still
@@ -27,6 +28,8 @@ PAUSE, NACHTRUHE, STREIT = "pause", "nachtruhe", "streit"
 ORTUNG_FEHLT = {"ortung_aus", "standort", "genauer_standort"}  # permissions without which nothing is located
 DRIN, DRAUSSEN = "drin", "draussen"
 SCHNELL, LANGSAM = "schnell", "langsam"
+DA, WEG = "da", "weg"  # at the hiding place during the final phase
+PLATZ_GENAU_M, PLATZ_ALTER = 100, timedelta(minutes=3)  # a rougher or older location is no place to stay at
 NOTFALL, KEIN_STANDORT, SCHLUSS = "notfall", "kein_standort", "schluss"
 
 
@@ -127,6 +130,7 @@ class Fund:
     spielzeit: timedelta  # game clock at the real time, for scoring (S-95)
     eingang: timedelta  # game clock when the server received it, for the window (S-63)
     versteckt: timedelta
+    in_zone: tuple[str, ...] = ()  # teams there at this moment (S-153)
     stand: str = "offen"  # offen, streit, bestaetigt
 
 
@@ -176,9 +180,13 @@ class Runde:
     gestanden: timedelta = NULL
     standzeiten: list[tuple[timedelta, timedelta]] = field(default_factory=list)  # adds up to `gestanden`
     in_zone: set[str] = field(default_factory=set)
+    platz: Ort | None = None  # where the hiders have to stay during the final phase (S-150)
+    platz_lage: str | None = None  # last one judged: da, weg
+    vom_platz: bool = False
     lagen: dict[str, str] = field(default_factory=dict)  # last judged location of a team: drin, draussen
     fragen: dict[str, Frage] = field(default_factory=dict)
     fragen_zahl: int = 0
+    gefragt: dict[str, int] = field(default_factory=dict)  # questions that count, per team
     antworten: list[Antwort] = field(default_factory=list)
     thermometer: dict[str, Ort | None] = field(default_factory=dict)  # running ones: team and start
     funde: dict[str, Fund] = field(default_factory=dict)
@@ -191,6 +199,7 @@ class Runde:
     ziehungen: dict[int, Ziehung] = field(default_factory=dict)
     ziehungen_zahl: int = 0
     kopien: int = 0
+    gespielt: list[str] = field(default_factory=list)
     flueche: dict[int, Fluch] = field(default_factory=dict)
     flueche_zahl: int = 0
     beweise: list[dict[str, Any]] = field(default_factory=list)  # photos against curses: nr, art, fuer, foto
@@ -206,6 +215,13 @@ class Runde:
     def uhr_steht_seit(self) -> timedelta | None:
         """Since when the hiding clock stands."""
         return self.steht_seit if self.umzug_seit is None else self.umzug_seit
+
+    def platz_merken(self, phase: str, ort: Ort | None) -> None:
+        """Where the hiders are when the final phase begins, or their first good location after it (S-150)."""
+        if phase != ENDPHASE or self.platz is not None or ort is None:
+            return
+        if (ort.get("genauigkeit_m") or 0) <= PLATZ_GENAU_M:
+            self.platz = ort
 
     def ablegen(self, karten_: list[str]) -> None:
         self.abgelegt += [k for k in karten_ if not karten.ist_kopie(k)]
@@ -301,7 +317,7 @@ class Zustand:
         if self.runde is not None:  # another phone starts anew
             self.runde.lagen.pop(team, None)
             if team == self.runde.team:
-                self.runde.tempo = None
+                self.runde.tempo = self.runde.platz_lage = None
 
     def gestoppt_um(self, zeit: datetime) -> bool:
         """Whether the clock stood at a moment that is over, or it is from before what is still known."""
@@ -363,8 +379,10 @@ def ereignisarten() -> tuple[str, ...]:
 
 
 @_bei("versteck_gewechselt")
-def _nur_verlauf(z: Zustand, e: Ereignis) -> None:
-    """Recorded, without effect on the state."""
+def _versteck_gewechselt(z: Zustand, e: Ereignis) -> None:
+    """The centre stays; in the final phase this is the new place to stay at (S-26, S-150)."""
+    if z.phase == ENDPHASE:
+        z.runde.platz, z.runde.platz_lage, z.runde.vom_platz = e.ort, None, False
 
 
 @_bei("spiel_angelegt")
@@ -489,6 +507,8 @@ def _standort(z: Zustand, e: Ereignis) -> None:
             tempo = e.daten.get("tempo")
             z.runde.gefahren |= tempo == z.runde.tempo == SCHNELL
             z.runde.tempo = tempo
+            z.runde.platz_lage = e.daten.get("platz")
+            z.runde.platz_merken(z.phase, e.ort)
     z.ohne_standort.discard(e.team)
     if not z.ohne_standort:
         z._loesen(KEIN_STANDORT)
@@ -584,11 +604,25 @@ def _sucher_aus_zone(z: Zustand, e: Ereignis) -> None:
 @_bei("endphase_begonnen")
 def _endphase_begonnen(z: Zustand, e: Ereignis) -> None:
     z.phase = ENDPHASE
+    team = z.teams[z.runde.team]
+    if team.ort_zeit is not None and z.zeit - team.ort_zeit <= PLATZ_ALTER:
+        z.runde.platz_merken(z.phase, team.ort)
 
 
 @_bei("endphase_vorbei")
 def _endphase_vorbei(z: Zustand, e: Ereignis) -> None:
     z.phase = SUCHEN
+    z.runde.platz, z.runde.platz_lage, z.runde.vom_platz = None, None, False
+
+
+@_bei("platz_verlassen")
+def _platz_verlassen(z: Zustand, e: Ereignis) -> None:
+    z.runde.vom_platz = True
+
+
+@_bei("platz_betreten")
+def _platz_betreten(z: Zustand, e: Ereignis) -> None:
+    z.runde.vom_platz = False
 
 
 @_bei("thermometer_begonnen")
@@ -602,6 +636,7 @@ def _frage_gestellt(z: Zustand, e: Ereignis) -> None:
     # Older events do not say whether it is a photo question: without a fixed answer the hiders deliver it
     daten = {"foto": e.daten.get("antwort") is None, **e.daten}
     z.runde.fragen_zahl = e.daten["nr"]
+    z.runde.gefragt[e.team] = z.runde.gefragt.get(e.team, 0) + 1
     start = z.runde.thermometer.pop(e.team, None) if e.daten["art"] == "thermometer" else None
     z.runde.fragen[e.team] = Frage(
         e.daten["nr"], e.daten["art"], faellig, daten, z.zeit, e.ort, start, e.spieler
@@ -624,7 +659,9 @@ def _frage_vetiert(z: Zustand, e: Ereignis) -> None:
 
 @_bei("frage_verfallen")
 def _frage_verfallen(z: Zustand, e: Ereignis) -> None:
+    """Another one takes its place, so it does not count (S-136)."""
     del z.runde.fragen[e.daten["fuer"]]
+    z.runde.gefragt[e.daten["fuer"]] -= 1
 
 
 @_bei("karten_gemischt")
@@ -653,6 +690,7 @@ def _karten_gewaehlt(z: Zustand, e: Ereignis) -> None:
 def _karte_gespielt(z: Zustand, e: Ereignis) -> None:
     """`weg`: other cards handed in with it, `neu`: a copy, `platz`: more room on the hand."""
     r, weg = z.runde, [e.daten["karte"], *e.daten.get("weg", ())]
+    r.gespielt.append(e.daten["karte"])
     r.ablegen(weg)
     r.hand = [k for k in r.hand if k not in weg] + list(e.daten.get("neu", ()))
     r.kopien += len(e.daten.get("neu", ()))
@@ -679,6 +717,7 @@ def _umzug_begonnen(z: Zustand, e: Ereignis) -> None:
     r.verlaengert, r.im_verkehrsmittel, r.gefahren, r.tempo = False, False, False, None
     r.in_zone.clear()
     r.lagen.clear()
+    r.platz, r.platz_lage, r.vom_platz = None, None, False
     r.fragen.clear()
     for antwort in r.antworten:
         antwort.gueltig = False
@@ -724,7 +763,7 @@ def _fund_gemeldet(z: Zustand, e: Ereignis) -> None:
     r, jetzt = z.runde, z.spielzeit()
     frueh = max(r.suche_ab, r.verworfen.get(e.team, NULL))
     damals = min(max(z.spielzeit_damals(e.zeit), frueh), jetzt)
-    r.funde[e.team] = Fund(z.zeit, damals, jetzt, z.versteckt_damals(damals))
+    r.funde[e.team] = Fund(z.zeit, damals, jetzt, z.versteckt_damals(damals), tuple(sorted(r.in_zone)))
 
 
 @_bei("fund_bestritten")
@@ -755,7 +794,10 @@ def _schluss_erreicht(z: Zustand, e: Ereignis) -> None:
 
 @_bei("runde_beendet")
 def _runde_beendet(z: Zustand, e: Ereignis) -> None:
-    z.runden.append(e.daten["ergebnis"])
+    # Histories from before the scoring name neither seekers nor questions
+    sucher = sorted(t for t in z.aktive_teams() if t != e.team)
+    frueher = {"sucher": sucher, "gesucht": z.runde.suche_ab is not None, "fragen": {}, "gespielt": []}
+    z.runden.append(frueher | e.daten["ergebnis"])
     z.regeln_letzte = z.regeln  # locked during the round
     z.runde = None
     z.abschnitt_ab = z.zeit

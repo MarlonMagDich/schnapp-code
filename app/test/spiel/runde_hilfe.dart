@@ -71,3 +71,129 @@ Map<String, Object?> fluch(String art, String fuer, {int nr = 1, num? bis}) => {
   'bis_s': bis,
   'sperrt': bis == null,
 };
+
+/// A claim after 10 min of hiding; the host may decide it long ago or, with [offen], not for a long time.
+Map<String, Object?> fund({String stand = 'offen', bool offen = false}) => {
+  'stand': stand,
+  'spielzeit_s': 2400,
+  'eingang_s': 2400,
+  'versteckt_s': 605.4,
+  'entscheiden_ab': offen ? '2099-06-01T10:05:00Z' : '2027-06-01T09:05:00Z',
+};
+
+/// Between two rounds: `t2` was found after 1:10:05 by `t1` and `t3`; `t1` is next.
+Map<String, Object?> nachRunde({bool versus = true}) => {
+  ...lobby(),
+  'modus': versus ? 'versus' : 'klassisch',
+  'phase': 'wechsel',
+  'runde': null,
+  'naechstes_team': 't1',
+  'teams': {
+    't1': team('Füchse', 'rot', 'kreis'),
+    't2': team('Die schnellen Dachse', 'blau', 'quadrat'),
+    't3': team('Igel', 'gruen', 'dreieck'),
+  },
+  'spieler': {
+    'k1': {'team': 't1'},
+    'k2': {'team': 't2'},
+    'k3': {'team': 't3'},
+  },
+  'ergebnisse': [
+    {
+      'nr': 1,
+      'team': 't2',
+      'ende': 'gefunden',
+      'gesucht': true,
+      'versteckt_s': 4205.2,
+      'gestanden_s': 180.0,
+      'zeitbonus_min': 15,
+      'zeit_s': 5105,
+      'finder': ['t1', 't3'],
+      'sucher': ['t1', 't3'],
+      'fragen': {'t1': 1, 't3': 4},
+      'hand': ['zeit10-1', 'zeit5-1', 'veto-2'],
+      'gespielt': ['veto-1', 'treppenfluch-1', 'treppenfluch-2'],
+      'suchpunkte': versus ? {'t1': 100, 't3': 50} : null,
+      'regeln_version': 1,
+    },
+  ],
+  'wertung': [
+    {
+      'team': 't2',
+      'platz': 1,
+      'zeit_s': 5105,
+      if (versus) ...{'verstecken': 100, 'suchen': null, 'gesamt': 50.0},
+    },
+    {
+      'team': 't1',
+      'platz': versus ? 1 : null,
+      'zeit_s': null,
+      if (versus) ...{'verstecken': null, 'suchen': 100, 'gesamt': 50.0},
+    },
+    {
+      'team': 't3',
+      'platz': versus ? 3 : null,
+      'zeit_s': null,
+      if (versus) ...{'verstecken': null, 'suchen': 50, 'gesamt': 25.0},
+    },
+  ],
+  'sieger': <String>[],
+};
+
+/// After three rounds, with numbers as the server works them out (S-152 to S-154): `t2` wins.
+Map<String, Object?> nachSpiel() {
+  final danach = nachRunde();
+  final erste = (danach['ergebnisse']! as List).first as Map<String, Object?>;
+  Map<String, Object?> weitere(
+    int nr,
+    String team,
+    int zeit,
+    Map<String, int> punkte,
+  ) => {
+    ...erste,
+    'nr': nr,
+    'team': team,
+    'versteckt_s': zeit.toDouble(),
+    'gestanden_s': 0.0,
+    'zeitbonus_min': 0,
+    'zeit_s': zeit,
+    'finder': [
+      for (final p in punkte.entries)
+        if (p.value == 100) p.key,
+    ],
+    'sucher': [...punkte.keys],
+    'fragen': {for (final wer in punkte.keys) wer: 2},
+    'suchpunkte': punkte,
+  };
+  Map<String, Object?> stand(
+    String team,
+    int platz,
+    int zeit,
+    int verstecken,
+    int suchen,
+  ) => {
+    'team': team,
+    'platz': platz,
+    'zeit_s': zeit,
+    'verstecken': verstecken,
+    'suchen': suchen,
+    'gesamt': (verstecken + suchen) / 2,
+  };
+  return {
+    ...danach,
+    'phase': 'ende',
+    'naechstes_team': null,
+    'ende_grund': 'alle_dran',
+    'sieger': ['t2'],
+    'ergebnisse': [
+      erste,
+      weitere(2, 't1', 2042, {'t2': 100, 't3': 50}),
+      weitere(3, 't3', 1276, {'t1': 100, 't2': 50}),
+    ],
+    'wertung': [
+      stand('t2', 1, 5105, 100, 75),
+      stand('t1', 2, 2042, 40, 100),
+      stand('t3', 3, 1276, 25, 50),
+    ],
+  };
+}

@@ -283,6 +283,22 @@ void reise(String rolle) {
       );
     }
     geduld = const Duration(seconds: 90);
+    // Both sides agree on the find; the result comes from the server
+    if (versteckt) {
+      await seite('Ja, sie haben uns');
+      await tippe(tester, 'Ja, sie haben uns');
+    } else {
+      await seite('Gefunden!');
+      await tippe(tester, 'Gefunden!');
+      await tippe(tester, 'Ja, wir haben sie');
+    }
+    await bis(
+      'the result of the round',
+      () => find.textContaining('war versteckt').evaluate().isNotEmpty,
+    );
+    await seite('Stand bisher');
+    expect(find.text('3 Fragen gestellt'), findsOneWidget);
+    expect(find.text('Touristenfluch'), findsOneWidget);
     melde('${rolle}_gefragt');
 
     // The app stays open; meanwhile the disclaimer gets a new version, which must not stand in front

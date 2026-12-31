@@ -19,11 +19,15 @@ import 'package:schnapp/live/speicher.dart';
 import 'package:schnapp/ortung/ortung.dart';
 import 'package:schnapp/ortung/ortung_plan.dart';
 import 'package:schnapp/spiel/chat.dart';
+import 'package:schnapp/spiel/ergebnis.dart';
 import 'package:schnapp/spiel/fluch_teile.dart';
 import 'package:schnapp/spiel/foto.dart';
 import 'package:schnapp/spiel/fragen.dart';
+import 'package:schnapp/spiel/fund.dart';
+import 'package:schnapp/spiel/grosse_momente.dart';
 import 'package:schnapp/spiel/karten.dart';
 import 'package:schnapp/spiel/notfall.dart';
+import 'package:schnapp/spiel/siegerehrung.dart';
 import 'package:schnapp/spiel/spiel_dienst.dart';
 import 'package:schnapp/spiel/teams.dart';
 
@@ -75,6 +79,17 @@ class _WacheState extends ConsumerState<_Wache> {
 
   /// Round, curses and draws as last told by a signal, and whether the hiders were moving.
   ({Object? runde, Set<int> flueche, Set<int> ziehungen, bool umzug})? _karten;
+
+  /// Phase, claims and finds as last told by a signal, and the round whose final phase had its moment.
+  ({
+    String phase,
+    Object? runde,
+    Set<String> funde,
+    Set<String> gefunden,
+    bool weg,
+  })?
+  _ende;
+  Object? _endphaseGezeigt;
 
   /// Calls for help of others as last told by a signal, and whether an emergency was running then.
   Set<String> _rufe = const {};
@@ -133,14 +148,21 @@ class _WacheState extends ConsumerState<_Wache> {
     final team = ich is Map ? ich['team'] : null;
     // The start is still heard on the way; silent from the hiding place on, at the latest when the search begins
     final platz = sicht.phase != 'verstecken' || sicht.runde?['mitte'] != null;
+    final gefunden = sicht.phase == 'gefunden';
     final notfall = notfallLaeuft(stand);
     _signal.verstecken(
-      an: !notfall && platz && team != null && team == sicht.runde?['team'],
+      an:
+          !notfall &&
+          !gefunden &&
+          platz &&
+          team != null &&
+          team == sicht.runde?['team'],
     );
     _notfallMelden(sicht, stand.konto);
     _zoneMelden(sicht);
     _fragenMelden(sicht, stand.konto);
     _kartenMelden(sicht, stand.konto);
+    _endeMelden(sicht, stand.konto);
     // Photos taken in a dead zone leave as soon as there is network
     final verbunden = stand.netz == Netz.verbunden;
     if (verbunden && !_verbunden) {
@@ -272,6 +294,106 @@ class _WacheState extends ConsumerState<_Wache> {
         ref.read(buehneProvider).zeigen(fluchAuftritt(t, f.karte));
       }
     }
+  }
+
+  /// Final phase, claim, find and award ceremony. The words stand in the views.
+  void _endeMelden(SpielSicht sicht, String? konto) {
+    final runde = sicht.runde;
+    final ich = sicht.spieler[konto];
+    final team = ich is Map ? ich['team'] as String? : null;
+    final versteckt = team != null && team == runde?['team'];
+    final neu = (
+      phase: sicht.phase,
+      runde: runde?['nr'],
+      funde: {
+        for (final f in fundeAus(runde))
+          if (f.stand != FundStand.bestaetigt) '${f.team} ${f.stand.name}',
+      },
+      gefunden: gefundenAus(sicht),
+      weg: runde?['vom_platz'] == true,
+    );
+    final alt = _ende;
+    _ende = neu;
+    if (alt == null) return;
+    final t = Texte.of(context);
+    final signale = ref.read(signalgeberProvider);
+    final buehne = ref.read(buehneProvider);
+    final frisch = neu.gefunden.difference(alt.gefunden);
+    if (frisch.isNotEmpty) {
+      _schnapp(t, sicht, team, frisch, alt.gefunden);
+    } else if (neu.phase == 'endphase' && alt.phase != 'endphase') {
+      signale.geben(Signal.endphase);
+      // Seekers at the edge of the zone go in and out: the big moment only once per round
+      if (_endphaseGezeigt != neu.runde) {
+        buehne.zeigen(endphaseAuftritt(t, versteckt: versteckt));
+      }
+      _endphaseGezeigt = neu.runde;
+    } else if (neu.runde == alt.runde) {
+      if (neu.funde.difference(alt.funde).isNotEmpty) {
+        // The hiders have to answer
+        signale.geben(versteckt ? Signal.frage : Signal.hinweis);
+      } else if (alt.funde.length > neu.funde.length ||
+          alt.phase == 'endphase' && neu.phase == 'suchen' ||
+          neu.weg && !alt.weg) {
+        signale.geben(Signal.hinweis);
+      }
+    }
+    if (neu.phase == 'ende' && alt.phase != 'ende') {
+      final satz = siegerSatz(t, sicht, team);
+      if (satz == null) return;
+      buehne.zeigen(
+        ehrungAuftritt(
+          t,
+          titel: satz,
+          plaetze: wertungAus(sicht),
+          punkte: mitPunkten(sicht),
+          // After the last find: both together would be noise
+          beiBeginn: () => signale.geben(Signal.sieg),
+        ),
+      );
+    }
+  }
+
+  /// „Schnapp!“ for everybody at the first find of a round; another team within the minute has its own.
+  void _schnapp(
+    Texte t,
+    SpielSicht sicht,
+    String? team,
+    Set<String> frisch,
+    Set<String> alte,
+  ) {
+    ({String nr, String team}) teile(String fund) {
+      final [nr, wer] = fund.split(' ');
+      return (nr: nr, team: wer);
+    }
+
+    final funde = frisch.map(teile).toList();
+    final fund = funde.where((f) => f.team == team).firstOrNull ?? funde.first;
+    final schon = alte.map(teile).any((f) => f.nr == fund.nr);
+    if (schon && fund.team != team) return;
+    final gefunden = '${sicht.runde?['nr']}' == fund.nr
+        ? sicht.runde!['team'] as String?
+        : ergebnisseAus(sicht)
+              .where((r) => '${r.nr}' == fund.nr)
+              .firstOrNull
+              ?.team;
+    final finder = beteiligt(sicht, fund.team);
+    final name = beteiligt(sicht, gefunden).name;
+    ref
+        .read(buehneProvider)
+        .zeigen(
+          schnappAuftritt(
+            t,
+            finder: finder.zeichen,
+            text: team != null && team == gefunden
+                ? t.schnappEuch(finder.name)
+                : fund.team == team
+                ? t.schnappIhr(name)
+                : t.schnappAndere(finder.name, name),
+          ),
+        );
+    // Not only with the stage: that shows nothing in the background
+    ref.read(signalgeberProvider).geben(Signal.gefunden);
   }
 
   /// In the pocket only the vibration tells: zone set, edge close, outside. The words are in the view.

@@ -116,6 +116,32 @@ void main() {
       );
     });
 
+    // Shutting, just shut, opening again; the middle is `moment-gefunden`
+    testWidgets('$name: find and ceremony on their way', (tester) async {
+      await bild(
+        tester,
+        'schnapp-weg',
+        1500,
+        Column(
+          children: [
+            for (final (i, t) in [
+              (0, 0.09),
+              (0, 0.16),
+              (0, 0.95),
+              (3, 0.35),
+              (2, 0.12),
+            ])
+              Expanded(
+                child: Builder(
+                  builder: (context) =>
+                      proben[i].bauen(context, AlwaysStoppedAnimation(t)),
+                ),
+              ),
+          ],
+        ),
+      );
+    });
+
     testWidgets('$name: connection', (tester) async {
       await bild(
         tester,
@@ -158,8 +184,10 @@ void main() {
           'moment-${probe.name.toLowerCase()}',
           844,
           Builder(
-            builder: (context) =>
-                probe.bauen(context, const AlwaysStoppedAnimation(0.5)),
+            builder: (context) => probe.bauen(
+              context,
+              AlwaysStoppedAnimation(probe.name == 'Siegerehrung' ? 0.85 : 0.5),
+            ),
           ),
         );
       });

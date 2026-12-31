@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from schnapp.spiel import karten, modi
+from schnapp.spiel import karten, modi, wertung
 from schnapp.spiel import zustand as zs
 from schnapp.spiel.zustand import Antwort, Ereignis, Ort, Zustand
 
@@ -121,7 +121,11 @@ class Regel:
     echte_zeit: bool = False  # shows when it really happened instead of when it took effect
 
 
-ERGEBNIS = ("nr", "team", "ende", "versteckt_s", "gestanden_s", "zeitbonus_min", "finder", "regeln_version")
+# Without `in_zone`: of a round that counts, `suchpunkte` in the view tells it
+ERGEBNIS = (
+    *("nr", "team", "ende", "gesucht", "versteckt_s", "gestanden_s", "zeitbonus_min", "finder", "sucher"),
+    *("fragen", "hand", "gespielt", "regeln_version"),
+)
 # Fields of an answer that is more than a text: name and number of a place on the map, id of a photo
 ANTWORT: tuple[str, ...] = ("nr", "ort", "foto")
 PARAMETER = ("radius_m", "strecke_m", "reichweite_m", "ortsart", "motiv")
@@ -165,7 +169,7 @@ EREIGNISSE: dict[str, Regel] = {
     "naechstes_team": _alle_sehen(**_TEAM),
     "runde_begonnen": _alle_sehen(**_BEIDE, nr=_ZAHL, regeln_version=_ZAHL),
     # Places are only in the view, never in a message that is stored and delivered again
-    "standort": Regel(None, dict.fromkeys(("team", "spieler", "akku", "lage", "tempo"))),
+    "standort": Regel(None, dict.fromkeys(("team", "spieler", "akku", "lage", "tempo", "platz"))),
     # A flat battery or a silent phone is nobody else's concern
     "ortung_still": Regel(_eigenes_team, {"team": None}),
     "ortungshandy_gewechselt": Regel(_eigenes_team, {"team": None, "spieler": _TEXT}),
@@ -181,6 +185,8 @@ EREIGNISSE: dict[str, Regel] = {
     "sucher_aus_zone": _nur_verstecker(**_TEAM),
     "endphase_begonnen": Regel(_endphase, {"team": None}),
     "endphase_vorbei": Regel(_endphase, {"team": None}),
+    "platz_verlassen": _nur_verstecker(team=None),
+    "platz_betreten": _nur_verstecker(team=None),
     "versteck_gewechselt": _nur_verstecker(**_BEIDE),
     "thermometer_begonnen": Regel(_thermometer, {**_BEIDE}),
     "frage_gestellt": Regel(
@@ -432,6 +438,35 @@ def _beweise(b: Blick) -> list[dict[str, Any]]:
     ]
 
 
+def _versteckt(b: Blick, f: zs.Fund) -> timedelta:
+    """Hiding clock at a claim; to seekers without the stopped time, as their clock shows it (S-53)."""
+    r = b.z.runde
+    return f.versteckt if b.verstecker else f.spielzeit - r.suche_ab - r.umzug_dauer
+
+
+def _fund_bis(b: Blick) -> float | None:
+    """Until when further teams may claim; None: no claim yet, or no such window in this mode (S-63)."""
+    fenster, funde = modi.modus(b.z.modus).fund_fenster, b.z.runde.funde.values()
+    return _s(min(f.eingang for f in funde) + fenster) if fenster is not None and funde else None
+
+
+def _ergebnisse(b: Blick) -> list[dict[str, Any]]:
+    """`zeit_s` and `suchpunkte` only of rounds that count (S-155)."""
+    modus = modi.modus(b.z.modus)
+    return [
+        {k: r[k] for k in ERGEBNIS}
+        | {
+            "zeit_s": wertung.zeit_s(r) if wertung.zaehlt(r) else None,
+            "suchpunkte": modus.suchpunkte(r) if wertung.zaehlt(r) else None,
+        }
+        for r in b.z.runden
+    ]
+
+
+def _wertung(b: Blick) -> list[dict[str, Any]]:
+    return modi.modus(b.z.modus).wertung(b.z)
+
+
 RUNDE: dict[str, Wert] = {
     "nr": Wert("int", lambda b: b.z.runde.nr),
     "team": Wert("String", lambda b: b.z.runde.team),
@@ -445,10 +480,17 @@ RUNDE: dict[str, Wert] = {
     "funde": Wert(
         "Map<String, dynamic>",
         lambda b: {
-            t: {"stand": f.stand, "spielzeit_s": _s(f.spielzeit), "eingang_s": _s(f.eingang)}
+            t: {
+                "stand": f.stand,
+                "spielzeit_s": _s(f.spielzeit),
+                "eingang_s": _s(f.eingang),
+                "versteckt_s": _s(_versteckt(b, f)),
+                "entscheiden_ab": _zeit(f.zeit + zs.ENTSCHEID_FRIST),
+            }
             for t, f in b.z.runde.funde.items()
         },
     ),
+    "fund_bis_s": Wert("num?", _fund_bis),
     "mitte": Wert("Map<String, dynamic>?", lambda b: _ort(b.z.runde.mitte), _verborgen),
     "mitte_gesetzt": Wert("bool", lambda b: b.z.runde.mitte_gesetzt, _verborgen),
     "im_verkehrsmittel": Wert("bool", lambda b: b.z.runde.im_verkehrsmittel, _verborgen),
@@ -456,6 +498,7 @@ RUNDE: dict[str, Wert] = {
     "steht_seit_s": Wert("num?", lambda b: _s(b.z.runde.steht_seit), _verborgen),
     "gestanden_s": Wert("num", lambda b: _s(b.z.runde.gestanden), _verborgen),
     "sucher_in_zone": Wert("List<String>", lambda b: sorted(b.z.runde.in_zone), _verborgen),
+    "vom_platz": Wert("bool", lambda b: b.z.runde.vom_platz, _verborgen),
     # „Umzug“ gives the old zone away to everybody (S-138)
     "umzug": Wert("bool", lambda b: b.z.runde.umzug_seit is not None),
     "alte_zonen": Wert("List<dynamic>", lambda b: [_ort(o) for o in b.z.runde.alte_zonen]),
@@ -520,9 +563,10 @@ SICHT: dict[str, Wert] = {
     # Only about the own team, nobody else is told (S-140)
     "ohne_treppen": Wert("bool", lambda b: b.team in b.z.teams and b.z.teams[b.team].ohne_treppen),
     "runde": Wert("Map<String, dynamic>?", _runde),
-    "ergebnisse": Wert(
-        "List<dynamic>", lambda b: [{k: r[k] for k in ERGEBNIS if k in r} for r in b.z.runden]
-    ),
+    "ergebnisse": Wert("List<dynamic>", _ergebnisse),
+    # Standings after the rounds so far; the app shows them and never works out anything itself
+    "wertung": Wert("List<dynamic>", _wertung),
+    "sieger": Wert("List<String>", lambda b: wertung.sieger(b.z, _wertung(b))),
 }
 
 
@@ -541,6 +585,7 @@ ZUSTAND: dict[str, str | None] = {
         not in {
             *("spieluhr", "orte", "ortung", "ergebnisse", "eigener_standort_fehlt", "regeln_vorher"),
             "ohne_treppen",
+            *("wertung", "sieger"),
         }
     },
     "Zustand.seq": None,  # gaps would tell about hidden events
@@ -599,8 +644,13 @@ ZUSTAND: dict[str, str | None] = {
     "Runde.standzeiten": None,
     "Runde.verworfen": None,
     "Runde.in_zone": "runde.sucher_in_zone",
+    "Runde.platz": None,  # the hiders are there themselves
+    "Runde.platz_lage": None,
+    "Runde.vom_platz": "runde.vom_platz",
     "Runde.fragen": "runde.fragen",
     "Runde.fragen_zahl": None,
+    "Runde.gefragt": None,  # in the result
+    "Runde.gespielt": None,  # in the result
     "Runde.antworten": "runde.antworten",
     "Runde.thermometer": "runde.thermometer",
     "Runde.funde": "runde.funde",
@@ -642,10 +692,11 @@ ZUSTAND: dict[str, str | None] = {
     "Antwort.start": None,
     "Antwort.gueltig": "runde.antworten",
     "Antwort.veto": "runde.antworten",
-    "Fund.zeit": None,
+    "Fund.zeit": "runde.funde",
     "Fund.spielzeit": "runde.funde",
     "Fund.eingang": "runde.funde",
-    "Fund.versteckt": None,  # contains the stopped time of the hiders
+    "Fund.versteckt": "runde.funde",  # to seekers without the stopped time of the hiders
+    "Fund.in_zone": None,
     "Fund.stand": "runde.funde",
 }
 

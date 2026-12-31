@@ -154,6 +154,43 @@ def test_seekers_walk_through_the_zone():
     assert folgen[0][0] - 120 >= (1000 - ZONE) / 1.4 - 1
 
 
+@regel("S-150")
+def test_hiders_stay_at_their_place_in_the_final_phase():
+    p = gestartet()
+    assert gehen(p, "a1", strecke(0, 200)) == []  # before it they may walk about in the zone
+    gehen(p, "b1", strecke(3000, 100, tempo=20, ab=15))
+    assert p.z.phase == zs.ENDPHASE and p.z.runde.platz == ort(200)
+    # A noisy phone that lies still, and one wrong location, are no reason to warn
+    assert gehen(p, "a1", [(15, 240, 0, 40), (30, 160, 0, 40), (45, 330, 0, 10), (60, 200, 0, 10)]) == []
+    uhr = p.versteckt()
+    folgen = gehen(p, "a1", strecke(200, 320, ab=15))
+    assert arten(folgen) == ["platz_verlassen"]
+    assert p.versteckt() > uhr and p.z.laeuft()  # a warning, nothing else
+    assert sicht(p.z, "a")["runde"]["vom_platz"] is True
+    assert "vom_platz" not in str(sicht(p.z, "b"))
+    assert arten(gehen(p, "a1", strecke(320, 210, ab=15))) == ["platz_betreten"]
+    # The old place is inaccessible: the reported one counts from now on
+    p.tue("versteck_wechseln", "a1", ort=ort(320))
+    assert arten(gehen(p, "a1", strecke(210, 320, ab=15)))[-1:] in ([], ["platz_betreten"])
+    assert not p.z.runde.vom_platz
+    # When the seekers are gone, they are free again
+    gehen(p, "b1", strecke(100, 3000, tempo=20, ab=15))
+    assert p.z.phase == zs.SUCHEN and p.z.runde.platz is None
+    assert gehen(p, "a1", strecke(320, 0, ab=15)) == []
+    assert p.neu_aufgebaut() == p.z
+
+
+@regel("S-150")
+def test_place_of_the_final_phase_needs_a_good_location():
+    p = gestartet()
+    p.warte(minutes=2)
+    p.tue("standort", "a1", ort=ort(0, genau=300))
+    gehen(p, "b1", strecke(3000, 100, tempo=20, ab=15))
+    assert p.z.phase == zs.ENDPHASE and p.z.runde.platz is None
+    p.tue("standort", "a1", ort=ort(50, genau=20))
+    assert p.z.runde.platz == ort(50, genau=20)
+
+
 @regel("S-55")
 def test_rough_locations_never_bring_seekers_into_the_zone():
     p = gestartet()

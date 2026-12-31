@@ -4,7 +4,7 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Upload key only in the store workflow; every other release build is signed with the debug key.
+// Upload key only from scripts/store_hier.sh; every other release build is signed with the debug key.
 val uploadSchluessel = providers.environmentVariable("ANDROID_KEYSTORE").orNull
 
 android {

@@ -8,6 +8,7 @@ import 'package:schnapp/gestaltung/bausteine/eingabe.dart';
 import 'package:schnapp/gestaltung/bausteine/flaeche.dart';
 import 'package:schnapp/gestaltung/bausteine/knopf.dart';
 import 'package:schnapp/gestaltung/bausteine/seite.dart';
+import 'package:schnapp/gestaltung/bausteine/team_marke.dart';
 import 'package:schnapp/gestaltung/bausteine/zustand.dart';
 import 'package:schnapp/gestaltung/masse.dart';
 import 'package:schnapp/l10n/texte.dart';
@@ -20,12 +21,15 @@ import 'package:schnapp/prototyp/geraet.dart';
 import 'package:schnapp/spiel/bereitschaft.dart';
 import 'package:schnapp/spiel/chat.dart';
 import 'package:schnapp/spiel/einladung_teil.dart';
+import 'package:schnapp/spiel/ergebnis.dart';
+import 'package:schnapp/spiel/ergebnis_teile.dart';
 import 'package:schnapp/spiel/notfall.dart';
 import 'package:schnapp/spiel/notfall_ansicht.dart';
 import 'package:schnapp/spiel/regel_teile.dart';
 import 'package:schnapp/spiel/regeln.dart';
 import 'package:schnapp/spiel/runde_ansicht.dart';
 import 'package:schnapp/spiel/sicherheit.dart';
+import 'package:schnapp/spiel/siegerehrung.dart';
 import 'package:schnapp/spiel/spiel_dienst.dart';
 import 'package:schnapp/spiel/team_teile.dart';
 import 'package:schnapp/spiel/teams.dart';
@@ -238,6 +242,12 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
                 : Zustand.laden(onWeg: () => context.go('/')),
           );
         }
+        if (sicht.phase == 'ende' && sicht.ergebnisse.isNotEmpty) {
+          return SiegerehrungSeite(
+            sicht: sicht,
+            meinTeam: _ich(sicht, stand.konto)?.team,
+          );
+        }
         if (sicht.phase == 'ende') {
           return _Schluss(
             titel: t.spielVorbei,
@@ -386,6 +396,17 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
       aktionen: [ChatKnopf(widget.spiel)],
       unten: [
         Meldung(_fehler),
+        if (!lobby &&
+            ich != null &&
+            (host || ich.team != null && ich.team == sicht.naechstesTeam))
+          Knopf(
+            t.naechsteStarten,
+            icon: Icons.play_arrow,
+            laedt: _startet,
+            onPressed: sicht.stopps.isNotEmpty
+                ? null
+                : () => unawaited(_rundeStarten()),
+          ),
         if (lobby && ich != null) ...[
           if (host)
             Knopf(
@@ -408,24 +429,85 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
       kinder: [
         SpielVerbindung(widget.spiel),
         if (lobby) SicherZeile(widget.spiel),
-        if (!lobby) ...[
-          Ueberschrift(_wechsel(t, sicht, teams)),
-          if (sicht.ergebnisse.lastOrNull case {'ende': 'wiederholt'}) ...[
-            const SizedBox(height: Abstand.s),
-            Text(t.wechselWiederholt),
-          ],
-        ],
+        if (!lobby) ..._wechsel(t, sicht, ich, host: host),
         ...mehr,
       ],
     );
   }
 
-  /// Between two rounds; a running one has its own view.
-  String _wechsel(Texte t, SpielSicht sicht, List<SpielTeam> teams) {
-    final dran = sicht.naechstesTeam;
-    return t.phaseWechsel(
-      teams.where((team) => team.id == dran).firstOrNull?.name ?? '',
-    );
+  /// Between two rounds: how the last one went, who leads, who is next. A running round has its own view.
+  List<Widget> _wechsel(
+    Texte t,
+    SpielSicht sicht,
+    Mitspieler? ich, {
+    required bool host,
+  }) {
+    final letzte = ergebnisseAus(sicht).lastOrNull;
+    final dran = beteiligt(sicht, sicht.naechstesTeam);
+    final wir = ich?.team != null && ich?.team == dran.id;
+    return [
+      if (letzte != null) ...[
+        RundenBericht(sicht: sicht, runde: letzte),
+        if (wertungAus(sicht).any((p) => p.platz != null)) ...[
+          Abschnitt(t.zwischenstand),
+          Rangliste(sicht: sicht, meinTeam: ich?.team),
+          if (mitPunkten(sicht)) ...[
+            const SizedBox(height: Abstand.s),
+            Text(t.zwischenstandText),
+          ],
+        ],
+      ],
+      Abschnitt(t.naechsteTitel),
+      Flaeche(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TeamName(dran.zeichen, dran.name, groesse: 44),
+            const SizedBox(height: Abstand.m),
+            Text(
+              wir
+                  ? t.naechsteIhr
+                  : host
+                  ? t.naechsteHost
+                  : t.naechsteWarten,
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  /// The host or a member of the next hiding team starts where everybody meets (S-04).
+  Future<void> _rundeStarten() async {
+    final t = Texte.of(context);
+    setState(() {
+      _startet = true;
+      _fehler = null;
+    });
+    String? fehler;
+    try {
+      final ort = await ref.read(geraetProvider).standort();
+      // Somebody else may have started meanwhile
+      if (_live.stand.value.sicht?.phase == 'wechsel') {
+        await _live.tun(
+          AktionArt.rundeStarten,
+          ort: {
+            'lat': ort.latitude,
+            'lon': ort.longitude,
+            'genauigkeit_m': ort.accuracy.clamp(0, 100000),
+          },
+        );
+      }
+    } on Object catch (e) {
+      debugPrint('Start point: ${e.runtimeType}');
+      fehler = t.naechsteOhneOrt;
+    }
+    if (mounted) {
+      setState(() {
+        _startet = false;
+        _fehler = fehler;
+      });
+    }
   }
 }
 

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
+
+from schnapp.spiel import wertung
 
 if TYPE_CHECKING:
     from schnapp.spiel.zustand import Zustand
@@ -30,6 +32,14 @@ class Modus:
     def sieht_antwort(self, z: Zustand, team: str, frage_von: str) -> bool:
         """Whether a seeking team sees the answer to the question of `frage_von`."""
         return True
+
+    def wertung(self, z: Zustand) -> list[dict[str, Any]]:
+        """Teams with what they have reached so far, the best first."""
+        return wertung.nach_zeit(z)
+
+    def suchpunkte(self, ergebnis: dict[str, Any]) -> dict[str, int] | None:
+        """What the seekers got for a round; None: nothing in this mode."""
+        return None
 
     def karten(self, z: Zustand, ziehen: int, behalten: int) -> tuple[int, int]:
         """What the hiders draw and keep for one question, from the usual numbers of its kind: one card less

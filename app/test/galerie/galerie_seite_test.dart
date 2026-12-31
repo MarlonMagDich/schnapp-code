@@ -9,6 +9,7 @@ import 'package:schnapp/gestaltung/bewegung.dart';
 import 'package:schnapp/gestaltung/buehne.dart';
 import 'package:schnapp/gestaltung/signal.dart';
 import 'package:schnapp/gestaltung/signalgeber.dart';
+import 'package:schnapp/spiel/grosse_momente.dart';
 
 import '../konto/hilfe.dart';
 
@@ -76,13 +77,13 @@ void main() {
     await tester.tap(find.text('Gefunden').first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 700));
-    expect(find.byType(Moment), findsOneWidget);
+    expect(find.byType(SchnappBild), findsOneWidget);
     expect(find.text('Schnapp!'), findsOneWidget);
     expect(geraet.vibriert, [Signal.gefunden]);
     expect(geraet.gespielt, [Signal.gefunden]);
     await tester.tapAt(const Offset(200, 300));
     await tester.pumpAndSettle();
-    expect(find.byType(Moment), findsNothing);
+    expect(find.byType(SchnappBild), findsNothing);
   });
 
   testWidgets('without sound and vibration a moment still says it in words', (

@@ -37,8 +37,8 @@ FRISCH = timedelta(minutes=1)  # older on arrival: says nothing about the zone n
 SPRUNG_M, SPRUNG_M_S, SPRUNG_FRIST = 500, 100, timedelta(minutes=2)  # farther and faster: a wrong fix
 FAHRT_M_S, HALT_M_S = 7, 3  # faster: in a vehicle; slower: it stands or they walk
 TEMPO_GENAU_M, TEMPO_ABSTAND = 50, (timedelta(seconds=10), timedelta(minutes=2))
+PLATZ_WEG_M, PLATZ_DA_M = 50, 25  # beyond the accuracy of both locations: left the place, back again (S-150)
 GASTGEBER_FRIST = timedelta(minutes=10)
-ENTSCHEID_FRIST = timedelta(minutes=5)
 MINDESTREST = timedelta(hours=1)
 # A colour always brings its symbol (D-29); the app draws the same pairs (`teams.dart`)
 SYMBOL_ZU_FARBE = {"rot": "kreis", "blau": "quadrat", "gruen": "dreieck", "gelb": "stern", "lila": "kreuz"}
@@ -445,11 +445,13 @@ class Spiel:
         nochmal = ende == zs.WIEDERHOLT
         funde = {} if nochmal else r.bestaetigt()
         zeit = self._zeit()
-        versteckt, finder = z.versteckt(zeit), []
+        versteckt, finder, in_zone = z.versteckt(zeit), [], r.in_zone
         if funde:
             ende = "gefunden"
             erster = min(funde.values(), key=lambda f: f.spielzeit)
             versteckt = erster.versteckt
+            # Whoever comes while a find is being settled was not there before (S-153)
+            in_zone = min(funde.values(), key=lambda f: f.eingang).in_zone
             # Versus refused later claims on arrival; Klassisch ends with the first confirmation (S-63)
             finder = sorted(funde)
         gestanden = r.gestanden + (
@@ -462,7 +464,11 @@ class Spiel:
             "versteckt_s": round(versteckt.total_seconds(), 3),
             "gestanden_s": round(gestanden.total_seconds(), 3),
             "finder": finder,
-            "in_zone": sorted(r.in_zone),
+            "sucher": sorted(t for t in z.aktive_teams() if t != r.team),
+            "in_zone": sorted(in_zone),
+            "gesucht": r.suche_ab is not None,
+            "fragen": dict(r.gefragt),
+            "gespielt": list(r.gespielt),
             "hand": list(r.hand),
             "zeitbonus_min": karten.zeitbonus_min(r.hand, self.karten_aus),
             "regeln_version": r.regeln_version,
@@ -704,7 +710,8 @@ class Spiel:
         frisch = neuer and self._zeit() - zeit <= FRISCH and self.z.notfall is None
         lage = self._lage(team, a.ort) if frisch and self.modus.mit_zone else None
         tempo = self._tempo(t, a.spieler, a.ort, zeit) if frisch and r and r.team == team else None
-        daten |= {k: w for k, w in (("lage", lage), ("tempo", tempo)) if w is not None}
+        platz = self._am_platz(a.ort) if frisch and r and r.team == team else None
+        daten |= {k: w for k, w in (("lage", lage), ("tempo", tempo), ("platz", platz)) if w is not None}
         # Only the location right before confirms: same phone, no gap; an unclear one has cleared it (S-54)
         folgt = (
             t.ort_zeit is not None
@@ -713,12 +720,15 @@ class Spiel:
         )
         lage_vorher = r.lagen.get(team) if r and folgt else None
         tempo_vorher = r.tempo if r else None
+        platz_vorher = r.platz_lage if r and folgt else None
         self._melde("standort", team=team, spieler=a.spieler, daten=daten, ort=a.ort)
         # Two in a row have to agree: a single wrong fix changes nothing (S-54)
         if lage is not None and lage == lage_vorher:
             self._lage_gilt(team, drin=lage == zs.DRIN)
         if tempo is not None and tempo == tempo_vorher:
             self._tempo_gilt(team, tempo, ort=a.ort)
+        if platz is not None and platz == platz_vorher and (platz == zs.WEG) != r.vom_platz:
+            self._melde("platz_verlassen" if platz == zs.WEG else "platz_betreten", team=team)
 
     @staticmethod
     def _sprung(t: zs.Team, spieler: str, ort: Ort, zeit: datetime) -> bool:
@@ -750,6 +760,14 @@ class Spiel:
         elif drin != (team in r.in_zone):
             self._melde("sucher_in_zone" if drin else "sucher_aus_zone", team=team)
             self._endphase_pruefen()
+
+    def _am_platz(self, ort: Ort) -> str | None:
+        """Whether the hiders are still where the final phase met them; None: cannot be said (S-150)."""
+        platz = self.z.runde.platz
+        if platz is None or self.z.phase != zs.ENDPHASE:
+            return None
+        weg = entfernung_m(platz, ort) - _genau_m(platz) - _genau_m(ort)
+        return zs.WEG if weg > PLATZ_WEG_M else zs.DA if weg <= PLATZ_DA_M else None
 
     def _tempo(self, t: zs.Team, spieler: str, ort: Ort, zeit: datetime) -> str | None:
         """Fast only if it is certain in spite of the accuracy (S-24)."""
@@ -1264,7 +1282,7 @@ class Spiel:
     @_aktion("gastgeber", (*zs.SUCHPHASEN, zs.GEFUNDEN), abschnitt=True)
     def _fund_entscheiden(self, a: Aktion, team: str | None) -> None:
         """`daten`: von, gefunden."""
-        if self._zeit() - self._offener_fund(a.daten["von"]).zeit < ENTSCHEID_FRIST:
+        if self._zeit() - self._offener_fund(a.daten["von"]).zeit < zs.ENTSCHEID_FRIST:
             raise Abgelehnt("noch_warten")
         if a.daten["gefunden"]:
             self._bestaetigt(a, team)

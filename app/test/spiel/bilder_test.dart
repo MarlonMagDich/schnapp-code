@@ -117,6 +117,59 @@ void main() {
     'code': (const CodeSeite(), 844, null),
     'lobby': (const SpielSeite(spiel), 1700, volleLobby),
     'wechsel': (const SpielSeite(spiel), 1700, wechsel),
+    'ergebnis': (const SpielSeite(spiel), 2300, nachRunde()),
+    'ergebnis-klassisch': (
+      const SpielSeite(spiel),
+      1900,
+      nachRunde(versus: false),
+    ),
+    'ehrung': (const SpielSeite(spiel), 1300, nachSpiel()),
+    'ehrung-ohne': (
+      const SpielSeite(spiel),
+      1100,
+      {...nachRunde(), 'phase': 'ende', 'ende_grund': 'abgebrochen'},
+    ),
+    'endphase-verstecker': (
+      const SpielSeite(spiel),
+      1100,
+      runde(
+        versteckt: true,
+        phase: 'endphase',
+        laeuft: false,
+        mehr: {'vom_platz': true},
+      ),
+    ),
+    'endphase-sucher': (
+      const SpielSeite(spiel),
+      1000,
+      runde(phase: 'endphase', laeuft: false),
+    ),
+    'fund-verstecker': (
+      const SpielSeite(spiel),
+      1300,
+      runde(
+        versteckt: true,
+        phase: 'endphase',
+        laeuft: false,
+        mehr: {
+          'funde': {'t2': fund()},
+        },
+      ),
+    ),
+    'fund-sucher': (
+      const SpielSeite(spiel),
+      1300,
+      {
+        ...runde(
+          phase: 'endphase',
+          laeuft: false,
+          mehr: {
+            'funde': {'t1': fund(stand: 'streit')},
+          },
+        ),
+        'stopps': ['streit'],
+      },
+    ),
     'runde-verstecken': (
       const SpielSeite(spiel),
       1100,

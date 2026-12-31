@@ -15,84 +15,90 @@ import 'package:schnapp/gestaltung/farben.dart';
 import 'package:schnapp/gestaltung/masse.dart';
 import 'package:schnapp/gestaltung/schrift.dart';
 import 'package:schnapp/gestaltung/signal.dart';
+import 'package:schnapp/l10n/texte.dart';
 import 'package:schnapp/live/live_verbindung.dart';
 import 'package:schnapp/live/schnittstelle.g.dart';
 import 'package:schnapp/live/speicher.dart';
 import 'package:schnapp/live/verbindungs_anzeige.dart';
+import 'package:schnapp/spiel/ergebnis.dart';
 import 'package:schnapp/spiel/fluch_teile.dart';
+import 'package:schnapp/spiel/grosse_momente.dart';
 import 'package:schnapp/spiel/karten.dart';
 import 'package:schnapp/spiel/karten_bild.dart';
 
-/// A big moment to try out; the real ones come with their views.
+/// A big moment to try out, with played teams.
 class Probe {
-  const new(
-    this.name,
-    this.signal,
-    this.farbe,
-    this.titel,
-    this.text,
-    this.auge, {
-    this.team,
-    this.karte,
-  });
+  const new(this.name, this.signal, this.titel, this.text, this._bau);
 
   final String name;
   final Signal signal;
-  final Color Function(Farben farben) farbe;
+
+  /// Words that have to stand in the middle of it.
   final String titel;
   final String text;
-  final AugenArt auge;
-  final Team? team;
+  final Auftritt Function(Texte t, VoidCallback beiBeginn) _bau;
 
-  /// A curse has its own picture instead of [Moment].
-  final Karte? karte;
+  Auftritt auftritt(VoidCallback beiBeginn) =>
+      _bau(lookupTexte(const Locale('de')), beiBeginn);
 
-  Auftritt auftritt(VoidCallback beiBeginn) => Auftritt(
-    ansage: '$titel $text',
-    dauer: karte == null ? Dauer.auftritt : Dauer.auftrittMax,
-    beiBeginn: beiBeginn,
-    bau: bauen,
-  );
-
-  Widget bauen(BuildContext context, Animation<double> lauf) => switch (karte) {
-    final karte? => FluchBild(lauf: lauf, karte: karte),
-    null => Moment(
-      lauf: lauf,
-      farbe: farbe(Farben.of(context)),
-      titel: titel,
-      text: text,
-      team: team,
-      auge: auge,
-    ),
-  };
+  Widget bauen(BuildContext context, Animation<double> lauf) =>
+      auftritt(() {}).bau(context, lauf);
 }
+
+Platz _platz(int platz, Team zeichen, String name, num gesamt) => (
+  team: (id: name, name: name, zeichen: zeichen),
+  platz: platz,
+  zeit: null,
+  verstecken: null,
+  suchen: null,
+  gesamt: gesamt,
+);
 
 final proben = [
   Probe(
     'Gefunden',
     Signal.gefunden,
-    (f) => f.teams[Team.rot.index],
     'Schnapp!',
-    'Team Rot hat euch gefunden.',
-    AugenArt.erschrocken,
-    team: Team.rot,
+    'Team Füchse hat euch gefunden.',
+    (t, beiBeginn) => schnappAuftritt(
+      t,
+      text: t.schnappEuch('Füchse'),
+      finder: Team.rot,
+      beiBeginn: beiBeginn,
+    ),
   ),
   Probe(
     'Fluch',
     Signal.fluch,
-    (f) => f.gefahr,
     'Ein Fluch!',
     'Treppenfluch',
-    AugenArt.blinzeln,
-    karte: const Karte('treppenfluch-1'),
+    (t, beiBeginn) =>
+        fluchAuftritt(t, const Karte('treppenfluch-1'), beiBeginn: beiBeginn),
   ),
   Probe(
     'Endphase',
     Signal.endphase,
-    (f) => f.teams[0],
     'Sie sind da!',
-    'Die Sucher haben eure Zone betreten.',
-    AugenArt.schauen,
+    'Sucher sind in eurer Zone. Bleibt, wo ihr seid.',
+    (t, beiBeginn) =>
+        endphaseAuftritt(t, versteckt: true, beiBeginn: beiBeginn),
+  ),
+  Probe(
+    'Siegerehrung',
+    Signal.sieg,
+    'Team Die schnellen Dachse gewinnt!',
+    'Füchse',
+    (t, beiBeginn) => ehrungAuftritt(
+      t,
+      titel: t.ehrungSieger('Die schnellen Dachse'),
+      punkte: true,
+      beiBeginn: beiBeginn,
+      plaetze: [
+        _platz(1, Team.blau, 'Die schnellen Dachse', 83.5),
+        _platz(2, Team.rot, 'Füchse', 75),
+        _platz(3, Team.gruen, 'Igel', 54),
+      ],
+    ),
   ),
 ];
 

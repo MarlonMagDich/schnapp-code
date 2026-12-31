@@ -17,6 +17,7 @@ import 'package:schnapp/gestaltung/bewegung.dart';
 import 'package:schnapp/gestaltung/buehne.dart';
 import 'package:schnapp/gestaltung/farben.dart';
 import 'package:schnapp/gestaltung/masse.dart';
+import 'package:schnapp/gestaltung/schrift.dart';
 import 'package:schnapp/karte/karten_ansicht.dart';
 import 'package:schnapp/karte/karten_flaeche.dart';
 import 'package:schnapp/karte/karten_inhalt.dart';
@@ -35,6 +36,8 @@ import 'package:schnapp/spiel/fluch_teile.dart';
 import 'package:schnapp/spiel/foto.dart';
 import 'package:schnapp/spiel/fragen.dart';
 import 'package:schnapp/spiel/fragen_teile.dart';
+import 'package:schnapp/spiel/fund.dart';
+import 'package:schnapp/spiel/fund_teile.dart';
 import 'package:schnapp/spiel/hand.dart';
 import 'package:schnapp/spiel/karte_in_worten.dart';
 import 'package:schnapp/spiel/karten.dart';
@@ -279,6 +282,14 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
     final offen = offeneAus(_runde);
     final sucht = const {'suchen', 'endphase'}.contains(_sicht.phase);
     final fragt = !versteckt && ich?.team != null && sucht;
+    final funde = fundeAus(_runde);
+    // In Versus others may still claim for a minute after the first one
+    final meldet =
+        !versteckt &&
+        ich?.team != null &&
+        (sucht || _sicht.phase == 'gefunden' && _runde['fund_bis_s'] != null) &&
+        !funde.any((f) => f.team == ich?.team);
+    final endphase = _sicht.phase != 'suchen';
     final eigener = ref.watch(ortungProvider.select((o) => o.ort));
     final orte = _orte(teams);
     final hier =
@@ -299,17 +310,37 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
       titel: widget.daten?.name ?? widget.daten?.gebiet ?? t.spielTitel,
       aktionen: [ChatKnopf(widget.spiel)],
       anteil: versteckt ? 0.6 : 0.42,
-      schritt: '${_runde['nr']} ${_sicht.phase}',
+      // A new claim or quarrel has to be seen at once
+      schritt: [
+        _runde['nr'],
+        _sicht.phase,
+        for (final f in funde) '${f.team} ${f.stand.name}',
+      ].join(' '),
       karte: _karte(t, versteckt, orte, hier, eigener != null, ich?.team),
       unten: [
         Meldung(_fehler ?? _fertig, fehler: _fehler != null),
+        if (meldet && endphase)
+          FundKnopf(
+            spiel: widget.spiel,
+            live: widget.live,
+            sicht: _sicht,
+            art: KnopfArt.haupt,
+          ),
         if (fragt && !offen.containsKey(ich?.team))
           Knopf(
             t.frageStellen,
+            art: endphase ? KnopfArt.neben : KnopfArt.haupt,
             icon: Icons.help_outline,
             onPressed: _sicht.stopps.isNotEmpty
                 ? null
                 : () => context.go('/spiel/${widget.spiel}/fragen'),
+          ),
+        if (meldet && !endphase)
+          FundKnopf(
+            spiel: widget.spiel,
+            live: widget.live,
+            sicht: _sicht,
+            art: KnopfArt.neben,
           ),
         if (versteckt && ziehungen > 0)
           Knopf(
@@ -336,6 +367,14 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
       kinder: [
         SpielVerbindung(widget.spiel),
         ..._stillstand(t),
+        FundTeil(
+          spiel: widget.spiel,
+          live: widget.live,
+          stand: widget.stand,
+          sicht: _sicht,
+          meinTeam: ich?.team,
+          uhr: (bis) => _bis(Spieluhr.sekunden(bis)!),
+        ),
         if (versteckt)
           ..._verstecker(t)
         else
@@ -725,13 +764,10 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
       'gefunden' => _kopf(t, t.rundeGefunden, null, rolle),
       final phase => [
         ..._kopf(t, t.rundeVerstecktSeit(name), _seit, rolle),
-        Text(
-          zuschauer
-              ? t.rundeZuschauer
-              : phase == 'endphase'
-              ? t.rundeEndphaseSucher
-              : t.rundeSucherSuchen,
-        ),
+        if (phase == 'endphase' && !zuschauer)
+          EndphaseTafel(t.rundeEndphaseSucher)
+        else
+          Text(zuschauer ? t.rundeZuschauer : t.rundeSucherSuchen),
       ],
     };
   }
@@ -799,9 +835,10 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
       ] else if (ref.watch(ortungProvider.select((o) => o.lage)) ==
           ZonenLage.rand)
         Meldung(t.zoneRand),
-      if (_sicht.phase == 'endphase')
-        Text(t.rundeEndphaseVerstecker)
-      else if (!steht && !_draussen)
+      if (_sicht.phase == 'endphase') ...[
+        if (_runde['vom_platz'] == true) Meldung(t.endphasePlatzWeg),
+        EndphaseTafel(t.rundeEndphaseVerstecker),
+      ] else if (!steht && !_draussen)
         Text(t.zoneGesetzt),
     ];
   }
@@ -810,6 +847,52 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
   bool get _draussen =>
       _runde['ausserhalb_seit_s'] != null ||
       ref.watch(ortungProvider.select((o) => o.lage)) == ZonenLage.draussen;
+}
+
+/// The final phase as long as it lasts: a dark board with the colour of the moment that began it.
+class EndphaseTafel extends StatelessWidget {
+  const new(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Texte.of(context);
+    final farben = Farben.of(context);
+    return Container(
+      padding: const EdgeInsets.all(Abstand.l),
+      decoration: BoxDecoration(
+        color: farben.tafel,
+        borderRadius: rund(Rundung.flaeche),
+        border: Border.all(color: farben.warnung, width: Mass.linie),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!grosseSchrift(context)) ...[
+            Icon(Icons.adjust, color: farben.aufTafel, size: 32),
+            const SizedBox(width: Abstand.m),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  t.endphaseTitel,
+                  style: Schrift.abschnitt.copyWith(color: farben.aufTafel),
+                ),
+                const SizedBox(height: Abstand.xs),
+                Text(
+                  text,
+                  style: Schrift.text.copyWith(color: farben.aufTafel),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Lies on the stage without a picture of its own and hands its time to the map below.

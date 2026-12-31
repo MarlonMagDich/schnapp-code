@@ -25,6 +25,7 @@ NIEMAND |= {"karten_gemischt"}
 NUR_VERSTECKER = {
     *("verkehrsmittel", "mitte_gesetzt", "versteck_gewechselt"),
     *("zone_verlassen", "zone_betreten", "versteckzeit_steht", "sucher_in_zone", "sucher_aus_zone"),
+    *("platz_verlassen", "platz_betreten"),
     *("karten_gezogen", "karten_gewaehlt", "karte_gespielt", "karte_abgeworfen"),
 }
 EIGENES_TEAM = {"ortung_still", "ortungshandy_gewechselt", "treppen_gewaehlt"}
@@ -81,7 +82,7 @@ def test_every_event_and_field_is_decided():
     assert set(gesehen) == set(zs.ereignisarten())
     for art, namen in gesehen.items():
         assert namen <= set(s.EREIGNISSE[art].felder), f"no rule for a field of {art}"
-    assert ergebnis == {*s.ERGEBNIS, "in_zone", "hand"}  # both decided with the scoring (BA-15)
+    assert ergebnis == {*s.ERGEBNIS, "in_zone"}  # the latter: points of the seekers instead
     for antwort in antworten:
         assert _antwort_entschieden(antwort), f"no rule for a field of the answer {antwort}"
 
@@ -124,6 +125,7 @@ def test_every_field_of_the_state_is_decided():
     assert {f"{k.__name__}.{f.name}" for k in klassen for f in fields(k)} == set(s.ZUSTAND)
     namen = {*s.SICHT, *(f"runde.{n}" for n in s.RUNDE)}
     berechnet = {"runde.zeitbonus_min"}  # from `runde.hand`
+    berechnet |= {"runde.fund_bis_s", "wertung", "sieger"}  # from the claims and from the results
     assert {n for n in s.ZUSTAND.values() if n} | berechnet == namen
 
 
@@ -338,7 +340,11 @@ def test_secret_actions_leave_no_trace(heimlich, modus):
     ohne, vergleich = gespielt(**werte)
     p, gesendet = gespielt(heimlich, **werte)
     assert p.arten() != ohne.arten()  # something secret did happen
-    assert gesendet == vergleich
+    # Only the result opens the cards, when the round is over (S-157)
+    karten = re.compile(r'"(hand|gespielt)": \[[^]]*\]')
+    offen = [[(zeit, karten.sub("", text)) for zeit, text in g] for g in (gesendet, vergleich)]
+    assert offen[0] == offen[1]
+    assert modus == "versus" or gesendet[:-1] == vergleich[:-1]
 
 
 def test_stopped_hiding_clock_shows_only_in_the_result():

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from schnapp.spiel import wertung
 from schnapp.spiel.modi import Modus, anmelden
 
 if TYPE_CHECKING:
@@ -21,3 +22,9 @@ class Versus(Modus):
 
     def sieht_antwort(self, z: Zustand, team: str, frage_von: str) -> bool:
         return team == frage_von
+
+    def wertung(self, z: Zustand) -> list[dict[str, Any]]:
+        return wertung.nach_punkten(z)
+
+    def suchpunkte(self, ergebnis: dict[str, Any]) -> dict[str, int] | None:
+        return wertung.suchpunkte(ergebnis)

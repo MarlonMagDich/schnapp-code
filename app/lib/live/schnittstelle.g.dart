@@ -83,6 +83,8 @@ enum EreignisArt {
   sucherAusZone('sucher_aus_zone'),
   endphaseBegonnen('endphase_begonnen'),
   endphaseVorbei('endphase_vorbei'),
+  platzVerlassen('platz_verlassen'),
+  platzBetreten('platz_betreten'),
   versteckGewechselt('versteck_gewechselt'),
   thermometerBegonnen('thermometer_begonnen'),
   frageGestellt('frage_gestellt'),
@@ -255,11 +257,11 @@ extension type const SpielSicht(Map<String, dynamic> _json) {
   String get phase => _json['phase'] as String;
   Map<String, dynamic> get teams => (_json['teams'] as Map).cast<String, dynamic>();
   Map<String, dynamic> get spieler => (_json['spieler'] as Map).cast<String, dynamic>();
-  List<String> get reihenfolge => (_json['reihenfolge'] as List).cast<String>();
+  List<String> get reihenfolge => (_json['reihenfolge'] as List? ?? const []).cast<String>();
   String? get naechstesTeam => _json['naechstes_team'] as String?;
   String? get gestartet => _json['gestartet'] as String?;
   String? get endeGrund => _json['ende_grund'] as String?;
-  List<String> get stopps => (_json['stopps'] as List).cast<String>();
+  List<String> get stopps => (_json['stopps'] as List? ?? const []).cast<String>();
   bool get eigenerStandortFehlt => _json['eigener_standort_fehlt'] as bool;
   Map<String, dynamic>? get notfall => (_json['notfall'] as Map?)?.cast<String, dynamic>();
   Map<String, dynamic> get spieluhr => (_json['spieluhr'] as Map).cast<String, dynamic>();
@@ -267,7 +269,9 @@ extension type const SpielSicht(Map<String, dynamic> _json) {
   Map<String, dynamic>? get ortung => (_json['ortung'] as Map?)?.cast<String, dynamic>();
   bool get ohneTreppen => _json['ohne_treppen'] as bool;
   Map<String, dynamic>? get runde => (_json['runde'] as Map?)?.cast<String, dynamic>();
-  List<dynamic> get ergebnisse => _json['ergebnisse'] as List<dynamic>;
+  List<dynamic> get ergebnisse => _json['ergebnisse'] as List<dynamic>? ?? const [];
+  List<dynamic> get wertung => _json['wertung'] as List<dynamic>? ?? const [];
+  List<String> get sieger => (_json['sieger'] as List? ?? const []).cast<String>();
 }
 
 /// The running round; without the hiders' fields for seekers.
@@ -279,9 +283,10 @@ extension type const RundeSicht(Map<String, dynamic> _json) {
   bool get verlaengert => _json['verlaengert'] as bool;
   num? get sucheAbS => _json['suche_ab_s'] as num?;
   Map<String, dynamic> get fragen => (_json['fragen'] as Map).cast<String, dynamic>();
-  List<dynamic> get antworten => _json['antworten'] as List<dynamic>;
+  List<dynamic> get antworten => _json['antworten'] as List<dynamic>? ?? const [];
   Map<String, dynamic> get thermometer => (_json['thermometer'] as Map).cast<String, dynamic>();
   Map<String, dynamic> get funde => (_json['funde'] as Map).cast<String, dynamic>();
+  num? get fundBisS => _json['fund_bis_s'] as num?;
   Map<String, dynamic>? get mitte => (_json['mitte'] as Map?)?.cast<String, dynamic>();
   bool? get mitteGesetzt => _json['mitte_gesetzt'] as bool?;
   bool? get imVerkehrsmittel => _json['im_verkehrsmittel'] as bool?;
@@ -289,11 +294,12 @@ extension type const RundeSicht(Map<String, dynamic> _json) {
   num? get stehtSeitS => _json['steht_seit_s'] as num?;
   num? get gestandenS => _json['gestanden_s'] as num?;
   List<String>? get sucherInZone => (_json['sucher_in_zone'] as List?)?.cast<String>();
+  bool? get vomPlatz => _json['vom_platz'] as bool?;
   bool get umzug => _json['umzug'] as bool;
-  List<dynamic> get alteZonen => _json['alte_zonen'] as List<dynamic>;
+  List<dynamic> get alteZonen => _json['alte_zonen'] as List<dynamic>? ?? const [];
   num get umzugDauerS => _json['umzug_dauer_s'] as num;
-  List<dynamic> get flueche => _json['flueche'] as List<dynamic>;
-  List<dynamic> get beweise => _json['beweise'] as List<dynamic>;
+  List<dynamic> get flueche => _json['flueche'] as List<dynamic>? ?? const [];
+  List<dynamic> get beweise => _json['beweise'] as List<dynamic>? ?? const [];
   List<String>? get hand => (_json['hand'] as List?)?.cast<String>();
   int? get zeitbonusMin => _json['zeitbonus_min'] as int?;
   int? get handlimit => _json['handlimit'] as int?;
