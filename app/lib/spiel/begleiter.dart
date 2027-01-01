@@ -30,6 +30,7 @@ import 'package:schnapp/spiel/notfall.dart';
 import 'package:schnapp/spiel/siegerehrung.dart';
 import 'package:schnapp/spiel/spiel_dienst.dart';
 import 'package:schnapp/spiel/teams.dart';
+import 'package:schnapp/spiel/testspiel.dart';
 
 /// Above every page: keeps the connection of the open game until its end, wherever the person is in the app.
 /// Only so a new disclaimer is asked right after the game (FE-07), and the start reaches everybody.
@@ -132,6 +133,8 @@ class _WacheState extends ConsumerState<_Wache> {
   /// Location and signals of the running round, wherever the person is in the app.
   void _folgen(LiveStand stand) {
     final t = Texte.of(context);
+    // Before anything is located: a test game never asks for the real place
+    ref.read(testspielProvider.notifier).folgen(widget.spiel, stand);
     unawaited(
       _ortung.folgen(
         _live,
@@ -423,9 +426,14 @@ class _WacheState extends ConsumerState<_Wache> {
 
   void _neu() {
     final stand = _live.stand.value;
-    final LiveStand(:sicht, :ende, :versatz) = stand;
+    final LiveStand(:sicht, :ende) = stand;
     _folgen(stand);
     final phase = sicht?.phase;
+    if (phase == 'ende' &&
+        sicht?.endeGrund != 'abgebrochen' &&
+        ref.read(imTestspielProvider)) {
+      ref.read(testTippsProvider.notifier).setzen(an: false);
+    }
     if (ende == FehlerCode.nichtDabei || phase == 'ende') {
       // Not while the connection still tells its listeners
       scheduleMicrotask(() {
@@ -441,8 +449,7 @@ class _WacheState extends ConsumerState<_Wache> {
     if (vorher != 'lobby' || phase == 'lobby') return;
     final start = DateTime.tryParse(sicht.gestartet ?? '');
     if (start == null) return;
-    final jetzt = DateTime.now().add(versatz);
-    if (jetzt.difference(start) < _frisch) _anzaehlen(sicht);
+    if (stand.jetzt().difference(start) < _frisch) _anzaehlen(sicht);
   }
 
   void _anzaehlen(SpielSicht sicht) {

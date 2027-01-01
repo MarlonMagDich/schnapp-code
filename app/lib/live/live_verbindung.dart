@@ -20,6 +20,8 @@ class LiveStand {
     this.ende,
     this.meldung,
     this.versatz = Duration.zero,
+    this.takt = 1,
+    this.gemessen,
   });
 
   final Netz netz;
@@ -35,11 +37,26 @@ class LiveStand {
   /// Server time minus clock of the phone, for countdowns.
   final Duration versatz;
 
+  /// So many times faster than real time the clock of the game runs; more than 1 only in a test game.
+  final int takt;
+
+  /// By the clock of the phone: when [versatz] was right.
+  final DateTime? gemessen;
+
+  /// The clock of the game now. All times of the view belong to it.
+  DateTime jetzt() {
+    final handy = DateTime.now();
+    final seither = handy.difference(gemessen ?? handy) * (takt - 1);
+    return handy.add(versatz + seither);
+  }
+
   LiveStand mit({
     Netz? netz,
     SpielSicht? sicht,
     String? konto,
     Duration? versatz,
+    int? takt,
+    DateTime? gemessen,
   }) => LiveStand(
     netz: netz ?? this.netz,
     sicht: sicht ?? this.sicht,
@@ -47,6 +64,8 @@ class LiveStand {
     ende: ende,
     meldung: meldung,
     versatz: versatz ?? this.versatz,
+    takt: takt ?? this.takt,
+    gemessen: gemessen ?? this.gemessen,
   );
 }
 
@@ -220,8 +239,14 @@ class LiveVerbindung {
           konto,
           vonVorn: n['von_vorn'] as bool,
         );
+        final jetzt = _uhr();
         _setzen(
-          _stand.value.mit(konto: konto, versatz: _versatz(n['zeit'], _uhr())),
+          _stand.value.mit(
+            konto: konto,
+            versatz: _versatz(n['zeit'], jetzt),
+            takt: n['takt'] as int?,
+            gemessen: jetzt,
+          ),
         );
       case 'ereignisse':
         await _speicher.merken(
@@ -253,7 +278,12 @@ class LiveVerbindung {
         final jetzt = _uhr();
         if (_pingUm case final ab?) {
           final mitte = ab.add(jetzt.difference(ab) ~/ 2);
-          _setzen(_stand.value.mit(versatz: _versatz(n['zeit'], mitte)));
+          _setzen(
+            _stand.value.mit(
+              versatz: _versatz(n['zeit'], mitte),
+              gemessen: mitte,
+            ),
+          );
         }
       case 'fehler':
         await _fehler(FehlerCode.von(n['fehler']), n['meldung'] as String?);
@@ -283,6 +313,8 @@ class LiveVerbindung {
         ende: code,
         meldung: meldung,
         versatz: alt.versatz,
+        takt: alt.takt,
+        gemessen: alt.gemessen,
       ),
     );
   }

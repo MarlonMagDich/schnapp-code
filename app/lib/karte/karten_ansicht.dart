@@ -33,6 +33,7 @@ class KartenAnsicht extends ConsumerStatefulWidget {
     this.onPunkt,
     this.onZiehen,
     this.onAngenommen,
+    this.figur,
     super.key,
   });
 
@@ -65,6 +66,9 @@ class KartenAnsicht extends ConsumerStatefulWidget {
   /// Only to measure, see [KartenAuftrag.onAngenommen].
   final ValueChanged<Duration>? onAngenommen;
 
+  /// In a test game the person is this figure, not where the phone is.
+  final Ort? figur;
+
   @override
   ConsumerState<KartenAnsicht> createState() => _KartenAnsichtState();
 }
@@ -73,6 +77,7 @@ class _KartenAnsichtState extends ConsumerState<KartenAnsicht> {
   bool _netzAn = false;
 
   Future<void> _zuMir() async {
+    if (widget.figur case final ort?) return widget.steuerung.gehe(ort);
     final t = Texte.of(context);
     final bote = ScaffoldMessenger.of(context);
     final steuerung = ref.read(erlaubnisProvider.notifier);
@@ -151,7 +156,8 @@ class _KartenAnsichtState extends ConsumerState<KartenAnsicht> {
         inhalt: _netzAn ? i.mitNetz(widget.netz) : i,
         steuerung: widget.steuerung,
         start: widget.start,
-        ich: _reicht(ref.watch(erlaubnisProvider).value),
+        ich:
+            widget.figur == null && _reicht(ref.watch(erlaubnisProvider).value),
         ruhig: bewegungReduziert(context),
         onTippen: widget.onTippen,
         onPunkt: widget.onPunkt,

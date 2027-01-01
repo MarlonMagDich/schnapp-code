@@ -20,7 +20,9 @@ from schnapp.settings import Settings
 async def abgleichen(settings: Settings, loeschen: bool, client: httpx.AsyncClient) -> tuple[int, int]:
     firebase = Identities(client, settings.firebase_service_account)
     async with await psycopg.AsyncConnection.connect(settings.database_url, autocommit=True) as conn:
-        cursor = await conn.execute("SELECT firebase_uid FROM accounts WHERE firebase_uid IS NOT NULL")
+        cursor = await conn.execute(
+            "SELECT firebase_uid FROM accounts WHERE firebase_uid IS NOT NULL AND NOT simulated"
+        )
         uids = [z[0] for z in await cursor.fetchall()]
         fehlend = await ohne_identitaet(firebase, uids)
         for uid in fehlend if loeschen else ():

@@ -36,6 +36,36 @@ class _Angemeldet extends FalscheAnmeldung {
   Future<String> token({bool erneuern = false}) async => _token;
 }
 
+/// The whole app, signed in with [token], against the real server of the journey.
+Widget reiseApp({
+  required String token,
+  required Speicher speicher,
+  required Lautsprecher lautsprecher,
+  required FalschesGeraet geraet,
+  FalscheKarte? karte,
+}) => ProviderScope(
+  overrides: [
+    anmeldungProvider.overrideWithValue(_Angemeldet(token)),
+    merkerProvider.overrideWithValue(
+      FluechtigerMerker({'einfuehrung_gesehen': 'ja'}),
+    ),
+    speicherProvider.overrideWithValue(speicher),
+    motorProvider.overrideWithValue(StillerMotor()),
+    lautsprecherProvider.overrideWithValue(lautsprecher),
+    versionProvider.overrideWith((_) async => '1.2.3 (45)'),
+    pushProvider.overrideWithValue(
+      PushAnmeldung(
+        dienst: StillerPush(),
+        token: ({erneuern = false}) async => 't',
+        anfrage: (_, _, _, _) async => 204,
+      ),
+    ),
+    kartenFlaecheProvider.overrideWithValue((karte ?? FalscheKarte()).bauen),
+    geraetProvider.overrideWithValue(geraet),
+  ],
+  child: const SchnappApp(),
+);
+
 /// One of the two phones of `code/server/tests/reise.py`, which starts it: the whole app against a real
 /// server, from the invitation to the start and to the end of the game.
 void reise(String rolle) {
@@ -95,29 +125,11 @@ void reise(String rolle) {
     }
     final geraet = FalschesGeraet(ordner);
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          anmeldungProvider.overrideWithValue(
-            _Angemeldet(u['REISE_TOKEN_${rolle.toUpperCase()}']!),
-          ),
-          merkerProvider.overrideWithValue(
-            FluechtigerMerker({'einfuehrung_gesehen': 'ja'}),
-          ),
-          speicherProvider.overrideWithValue(speicher),
-          motorProvider.overrideWithValue(StillerMotor()),
-          lautsprecherProvider.overrideWithValue(lautsprecher),
-          versionProvider.overrideWith((_) async => '1.2.3 (45)'),
-          pushProvider.overrideWithValue(
-            PushAnmeldung(
-              dienst: StillerPush(),
-              token: ({erneuern = false}) async => 't',
-              anfrage: (_, _, _, _) async => 204,
-            ),
-          ),
-          kartenFlaecheProvider.overrideWithValue(FalscheKarte().bauen),
-          geraetProvider.overrideWithValue(geraet),
-        ],
-        child: const SchnappApp(),
+      reiseApp(
+        token: u['REISE_TOKEN_${rolle.toUpperCase()}']!,
+        speicher: speicher,
+        lautsprecher: lautsprecher,
+        geraet: geraet,
       ),
     );
 

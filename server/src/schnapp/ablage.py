@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -22,7 +22,7 @@ from schnapp.spiel import zustand as zs
 from schnapp.spiel.fehler import Abgelehnt
 from schnapp.spiel.kern import Aktion, Fahrplan, Gebiet, Spiel
 from schnapp.spiel.regeln import Regeln
-from schnapp.spiel.uhr import Uhr, serverzeit
+from schnapp.spiel.uhr import Takt, Uhr, serverzeit
 from schnapp.spiel.zustand import Ereignis
 
 log = logging.getLogger(__name__)
@@ -30,6 +30,7 @@ log = logging.getLogger(__name__)
 # Start of the version on the server that made stairs opt-outs private; the next one also wrote `privat`
 TREPPEN_PRIVAT_SEIT = datetime(2026, 12, 31, 0, 37, 28, tzinfo=UTC)
 HOECHSTENS_IM_SPEICHER = 100
+TAKTE_IM_SPEICHER = 1000
 _ENDE_REGULAER = ("zeit", "alle_dran")
 
 
@@ -46,6 +47,7 @@ class Ablage:
     ):
         self.pool, self.uhr, self._gebiet, self.karten_aus = pool, uhr, gebiet, karten_aus
         self._spiele: dict[UUID, Spiel] = {}
+        self._takte: dict[UUID, Takt] = {}  # never change once a game exists
         self._sperren: WeakValueDictionary[UUID, asyncio.Lock] = WeakValueDictionary()
         # Told about stored events, in their order and before the next action of the same game
         self.beobachter: Callable[[UUID, list[Ereignis]], None] | None = None
@@ -66,18 +68,25 @@ class Ablage:
         area: dict[str, Any] | None = None,
         name: str | None = None,
         dazu: Callable[[AsyncConnection, UUID], Awaitable[None]] | None = None,
+        zeitfaktor: int | None = None,
     ) -> UUID:
-        """`dazu` is stored together with the game."""
+        """`dazu` is stored together with the game. `zeitfaktor`: a test game whose clock runs that fast."""
         gebiet = self._gebiet(area, None, False) if self._gebiet and area is not None else None
-        spiel = Spiel.anlegen(str(gastgeber), modus, regeln, zeitzone, self.uhr(), gebiet)
+        jetzt = self.uhr()
+        takt = Takt() if zeitfaktor is None else Takt(jetzt, zeitfaktor)
+        spiel = Spiel.anlegen(str(gastgeber), modus, regeln, zeitzone, jetzt, gebiet)
         async with self.pool.connection() as conn, conn.transaction():
             await pruefe_bestaetigt(conn, gastgeber)
             cursor = await conn.execute(
-                "INSERT INTO games (host_id, name, mode, area, time_zone, rules)"
-                " VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
-                (gastgeber, name, modus, None if area is None else Jsonb(area), zeitzone, Jsonb({})),
+                "INSERT INTO games (host_id, name, mode, area, time_zone, rules, test_since, time_factor)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                (
+                    *(gastgeber, name, modus, None if area is None else Jsonb(area), zeitzone, Jsonb({})),
+                    *(takt.ab, takt.faktor),
+                ),
             )
             spiel_id = (await cursor.fetchone())[0]
+            self._takt_merken(spiel_id, takt)
             await self._speichern(conn, spiel_id, spiel)
             if dazu is not None:
                 await dazu(conn, spiel_id)
@@ -103,6 +112,29 @@ class Ablage:
         async with self.sperre(spiel_id):
             return await self._bearbeiten(spiel_id, None)
 
+    async def takt(self, spiel_id: UUID) -> Takt:
+        if (takt := self._takte.get(spiel_id)) is not None:
+            return takt
+        async with self.pool.connection() as conn:
+            cursor = await conn.execute(
+                "SELECT test_since, time_factor FROM games WHERE id = %s", (spiel_id,)
+            )
+            zeile = await cursor.fetchone()
+        if zeile is None:  # not remembered: it may be created later
+            return Takt()
+        return self._takt_merken(spiel_id, Takt(*zeile))
+
+    async def jetzt(self, spiel_id: UUID) -> datetime:
+        """What the clock of this game shows; every moment of an action is by it."""
+        return (await self.takt(spiel_id)).um(self.uhr())
+
+    def _takt_merken(self, spiel_id: UUID, takt: Takt) -> Takt:
+        self._takte.pop(spiel_id, None)
+        self._takte[spiel_id] = takt
+        while len(self._takte) > TAKTE_IM_SPEICHER:
+            del self._takte[next(iter(self._takte))]
+        return takt
+
     async def faellige(self) -> list[UUID]:
         async with self.pool.connection() as conn:
             cursor = await conn.execute(
@@ -125,7 +157,7 @@ class Ablage:
                     return []
                 if aktion is not None and aktion.art == "beitreten" and not spiel.z.dabei(aktion.spieler):
                     await pruefe_bestaetigt(conn, aktion.spieler)
-                jetzt = self.uhr()
+                jetzt = self._takte[spiel_id].um(self.uhr())
                 try:
                     if aktion is None:
                         spiel.fortschreiben(jetzt)
@@ -207,11 +239,14 @@ class Ablage:
         )
 
     async def _laden(self, conn: AsyncConnection, spiel_id: UUID) -> Spiel:
-        cursor = await conn.execute("SELECT last_seq, area FROM games WHERE id = %s FOR UPDATE", (spiel_id,))
+        cursor = await conn.execute(
+            "SELECT last_seq, area, test_since, time_factor FROM games WHERE id = %s FOR UPDATE", (spiel_id,)
+        )
         zeile = await cursor.fetchone()
         if zeile is None:
             raise ApiError("nicht_gefunden")
-        last_seq, area = zeile
+        last_seq, area, *takt = zeile
+        self._takt_merken(spiel_id, Takt(*takt))
         spiel = self._spiele.get(spiel_id)
         if spiel is None or spiel.z.seq != last_seq or spiel.neu:
             gebiet = None
@@ -261,6 +296,7 @@ class Ablage:
             status = "beendet" if z.ende_grund in _ENDE_REGULAER else "abgebrochen"
         else:
             status = "pausiert" if z.stopps else "laeuft"
+        faellig = spiel.faellig()
         await conn.execute(
             "UPDATE games SET status = %s, host_id = %s, rules = %s, rules_version = %s, last_seq = %s,"
             " started_at = %s, ended_at = %s, next_due_at = %s WHERE id = %s",
@@ -272,7 +308,7 @@ class Ablage:
                 z.seq,
                 z.gestartet,
                 z.zeit if z.phase == zs.ENDE else None,
-                spiel.faellig(),
+                faellig and self._takte[spiel_id].echt(faellig),
                 spiel_id,
             ),
         )
@@ -337,9 +373,11 @@ async def verlauf(conn: AsyncConnection, spiel_id: UUID) -> list[Ereignis]:
     return [e async for e in lesen(conn, spiel_id)]
 
 
-async def lesen(conn: AsyncConnection, spiel_id: UUID) -> AsyncIterator[Ereignis]:
+async def lesen(
+    conn: AsyncConnection, spiel_id: UUID, *, nur: Collection[str] | None = None, ohne: Collection[str] = ()
+) -> AsyncIterator[Ereignis]:
     """The history piece by piece: a week has very many events, and other games must not wait meanwhile.
-    Needs a transaction.
+    Needs a transaction. `nur` and `ohne`: kinds of events, for whoever does not need the whole state.
 
     A stairs opt-out received since TREPPEN_PRIVAT_SEIT is private even if it does not say `privat`. Stored
     events are unchangeable, so it is added here (S-140)."""
@@ -349,11 +387,13 @@ async def lesen(conn: AsyncConnection, spiel_id: UUID) -> AsyncIterator[Ereignis
         " AND e.received_at >= %s"
         " THEN e.payload || '{\"privat\": true}' ELSE e.payload END,"
         " e.location, e.client_id, e.effective_at"
-        " FROM events e LEFT JOIN rounds r ON r.id = e.round_id WHERE e.game_id = %s ORDER BY e.seq"
+        " FROM events e LEFT JOIN rounds r ON r.id = e.round_id WHERE e.game_id = %s"
+        " AND (%s::text[] IS NULL OR e.kind = ANY(%s)) AND e.kind <> ALL(%s) ORDER BY e.seq"
     )
+    arten = None if nur is None else list(nur)
     async with conn.cursor(name="verlauf") as cursor:
         cursor.itersize = 500
-        await cursor.execute(sql, (TREPPEN_PRIVAT_SEIT, spiel_id))
+        await cursor.execute(sql, (TREPPEN_PRIVAT_SEIT, spiel_id, arten, arten, list(ohne)))
         async for zeile in cursor:
             yield Ereignis(*zeile)
 

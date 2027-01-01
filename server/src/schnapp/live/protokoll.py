@@ -250,7 +250,13 @@ NachrichtDesHandys = Annotated[Anmelden | Token | AktionSenden | Ping, Field(dis
 
 # Messages of the server: fields and their Dart types
 NACHRICHTEN_DES_SERVERS: dict[str, dict[str, str]] = {
-    "willkommen": {"konto": "String", "strom": "String", "von_vorn": "bool", "zeit": "DateTime"},
+    "willkommen": {
+        "konto": "String",
+        "strom": "String",
+        "von_vorn": "bool",
+        "zeit": "DateTime",
+        "takt": "int",
+    },
     "ereignisse": {"liste": "List<Ereignis>"},
     "sicht": {"voll": "bool", "felder": "Map<String, dynamic>"},
     "chat": {"liste": "List<Nachricht>"},

@@ -52,7 +52,8 @@ def zeitzone(area: dict[str, Any]) -> str:
 
 async def _offene(conn: AsyncConnection, gastgeber: UUID) -> int:
     cursor = await conn.execute(
-        "SELECT count(*) FROM games WHERE host_id = %s AND status = ANY(%s)", (gastgeber, _OFFEN)
+        "SELECT count(*) FROM games WHERE host_id = %s AND status = ANY(%s) AND test_since IS NULL",
+        (gastgeber, _OFFEN),
     )
     return (await cursor.fetchone())[0]
 
@@ -87,13 +88,14 @@ async def eigene(request: Request, konto: CurrentAccount) -> dict:
     async with request.app.state.pool.connection() as conn:
         cursor = await conn.execute(
             "SELECT g.id, g.name, g.mode, g.status, g.area->>'name', g.host_id = p.account_id,"
-            " (SELECT count(*) FROM players m WHERE m.game_id = g.id AND m.left_at IS NULL)"
+            " (SELECT count(*) FROM players m WHERE m.game_id = g.id AND m.left_at IS NULL),"
+            " g.test_since IS NOT NULL"
             " FROM players p JOIN games g ON g.id = p.game_id"
             " WHERE p.account_id = %s AND p.left_at IS NULL AND g.status = ANY(%s)"
             " ORDER BY g.status = 'lobby', g.created_at DESC",
             (konto.id, _OFFEN),
         )
-        felder = ("spiel", "name", "modus", "stand", "gebiet", "gastgeber", "spieler")
+        felder = ("spiel", "name", "modus", "stand", "gebiet", "gastgeber", "spieler", "test")
         return {
             "spiele": [dict(zip(felder, (str(z[0]), *z[1:]), strict=True)) for z in await cursor.fetchall()]
         }
@@ -105,8 +107,10 @@ async def lesen(request: Request, konto: CurrentAccount, spiel: UUID) -> dict:
     disappear with the account."""
     async with request.app.state.pool.connection() as conn:
         await _mitglied(conn, spiel, konto.id)
-        cursor = await conn.execute("SELECT name, mode, area FROM games WHERE id = %s", (spiel,))
-        name, modus, area = await cursor.fetchone()
+        cursor = await conn.execute(
+            "SELECT name, mode, area, test_since IS NOT NULL FROM games WHERE id = %s", (spiel,)
+        )
+        name, modus, area, test = await cursor.fetchone()
         cursor = await conn.execute(
             "SELECT a.id, a.display_name, a.symbol, a.deleted_at IS NOT NULL,"
             " EXISTS (SELECT 1 FROM blocks b WHERE b.account_id = %s AND b.blocked_id = a.id)"
@@ -122,6 +126,7 @@ async def lesen(request: Request, konto: CurrentAccount, spiel: UUID) -> dict:
     return {
         "spiel": str(spiel),
         "name": name,
+        "test": test,
         "modus": modus,
         "mindest_teams": modi.modus(modus).mindest_teams,
         "gebiet": area and {k: area[k] for k in ("name", "flaeche_m2", "zone")},
@@ -137,10 +142,14 @@ async def neu_einladen(request: Request, konto: CurrentAccount, spiel: UUID) -> 
     ablage = request.app.state.ablage
     async with ablage.sperre(spiel), ablage.pool.connection() as conn, conn.transaction():
         await _mitglied(conn, spiel, konto.id)
-        cursor = await conn.execute("SELECT host_id, status FROM games WHERE id = %s FOR UPDATE", (spiel,))
-        gastgeber, status = await cursor.fetchone()
+        cursor = await conn.execute(
+            "SELECT host_id, status, test_since IS NOT NULL FROM games WHERE id = %s FOR UPDATE", (spiel,)
+        )
+        gastgeber, status, test = await cursor.fetchone()
         if gastgeber != konto.id:
             raise Abgelehnt("nur_gastgeber")
+        if test:
+            raise ApiError("nicht_im_testspiel")
         if status not in _OFFEN:
             raise Abgelehnt("falsche_phase")
         await einladung.erneuern(conn, spiel, ablage.uhr())

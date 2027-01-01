@@ -34,6 +34,7 @@ import 'package:schnapp/spiel/ort_aktion.dart';
 import 'package:schnapp/spiel/runde_ansicht.dart' show ortAus;
 import 'package:schnapp/spiel/spiel_karte.dart';
 import 'package:schnapp/spiel/teams.dart';
+import 'package:schnapp/spiel/testspiel.dart';
 
 /// What can be asked: kinds with cost and reason, and above them on the map what the chosen one is about.
 class FragenSeite extends ConsumerStatefulWidget {
@@ -528,6 +529,7 @@ class _FragenSeiteState extends ConsumerState<FragenSeite> {
         : vorbereitung(_art, v.parameter, geladen.netz, hier, start);
     return KartenAnsicht(
       steuerung: _steuerung,
+      figur: ref.watch(testFigurProvider)?.ort,
       start: geladen.gebiet.grenzen,
       ganz: geladen.gebiet.grenzen,
       beschreibung: [

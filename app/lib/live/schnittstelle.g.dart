@@ -140,6 +140,8 @@ enum FehlerCode {
   bestaetigungFalsch('bestaetigung_falsch'),
   einladungUngueltig('einladung_ungueltig'),
   zuVieleSpiele('zu_viele_spiele'),
+  zuVieleTestspiele('zu_viele_testspiele'),
+  nichtImTestspiel('nicht_im_testspiel'),
   hinweisVeraltet('hinweis_veraltet'),
   spielLaeuftNoch('spiel_laeuft_noch'),
   eingabeUngueltig('eingabe_ungueltig'),

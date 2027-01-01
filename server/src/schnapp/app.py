@@ -57,6 +57,9 @@ from schnapp.settings import Settings
 from schnapp.spiel.fehler import Abgelehnt
 from schnapp.spiele import ANLEGEN_JE_MINUTE
 from schnapp.spiele import router as game_router
+from schnapp.statistik import router as statistics_router
+from schnapp.testspiel.betrieb import Testspiele
+from schnapp.testspiel.wege import router as test_router
 
 
 def create_app(
@@ -107,11 +110,15 @@ def create_app(
             )
             app.state.zentrale = Zentrale(app.state.ablage)
             app.state.fotos = Fotos(pool, settings.photo_dir)
+            app.state.testspiele = Testspiele(
+                app.state.ablage, app.state.fotos, app.state.flaechen, app.state.reichweiten
+            )
             aufgaben = [
                 asyncio.create_task(takten(app.state.ablage)),
                 asyncio.create_task(wachen(app.state.zentrale)),
                 asyncio.create_task(kartendaten.laufen()),
                 asyncio.create_task(app.state.fotos.laufen()),
+                asyncio.create_task(app.state.testspiele.laufen()),
             ]
             if app.state.push is not None:
                 identities = Identities(client, settings.firebase_service_account)
@@ -166,7 +173,9 @@ def create_app(
     app.include_router(push_router)
     app.include_router(account_router)
     app.include_router(map_router)
+    app.include_router(test_router)
     app.include_router(game_router)
+    app.include_router(statistics_router)
     app.include_router(invitation_router)
     app.include_router(report_router)
     app.include_router(link_router)

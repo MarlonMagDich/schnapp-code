@@ -161,17 +161,24 @@ String dauerInWorten(Texte t, Duration zeit) {
   ].join(' ');
 }
 
-/// Board that counts up. [stand] is asked every second while it [laeuft].
+/// Whole steps of a clock: also when something else builds the board again in between.
+Duration _voll(Duration zeit, int takt) =>
+    Duration(seconds: zeit.isNegative ? 0 : zeit.inSeconds ~/ takt * takt);
+
+/// Board that counts up. [stand] is asked every second while it [laeuft]. With a faster clock ([takt]) it
+/// still changes once a real second, in larger steps.
 class Stoppuhr extends StatefulWidget {
   const new({
     required this.stand,
     required this.laeuft,
+    this.takt = 1,
     this.hoehe = 36,
     super.key,
   });
 
   final Duration Function() stand;
   final bool laeuft;
+  final int takt;
   final double hoehe;
 
   @override
@@ -196,9 +203,9 @@ class _StoppuhrState extends State<Stoppuhr> {
   void _stellen() {
     _takt?.cancel();
     if (!widget.laeuft) return;
-    const sekunde = Duration.microsecondsPerSecond;
-    final vorbei = widget.stand().inMicroseconds % sekunde;
-    _takt = Timer(Duration(microseconds: sekunde - vorbei + 1000), () {
+    final schritt = Duration.microsecondsPerSecond * widget.takt;
+    final bis = schritt - widget.stand().inMicroseconds % schritt;
+    _takt = Timer(Duration(microseconds: bis ~/ widget.takt + 1000), () {
       setState(() {});
       _stellen();
     });
@@ -211,8 +218,11 @@ class _StoppuhrState extends State<Stoppuhr> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      Zeittafel(widget.stand(), hoehe: widget.hoehe, vergangen: true);
+  Widget build(BuildContext context) => Zeittafel(
+    _voll(widget.stand(), widget.takt),
+    hoehe: widget.hoehe,
+    vergangen: true,
+  );
 }
 
 /// Board that runs down to [ende]. [jetzt] is the server's clock, not the phone's.
@@ -220,6 +230,7 @@ class Countdown extends StatefulWidget {
   const new({
     required this.ende,
     required this.jetzt,
+    this.takt = 1,
     this.hoehe = 36,
     this.knappAb = const Duration(minutes: 1),
     super.key,
@@ -227,6 +238,7 @@ class Countdown extends StatefulWidget {
 
   final DateTime ende;
   final DateTime Function() jetzt;
+  final int takt;
   final double hoehe;
   final Duration knappAb;
 
@@ -256,8 +268,9 @@ class _CountdownState extends State<Countdown> {
     _takt?.cancel();
     final rest = _rest;
     if (rest <= Duration.zero) return;
-    final bisWechsel = rest.inMicroseconds % Duration.microsecondsPerSecond;
-    _takt = Timer(Duration(microseconds: bisWechsel + 1000), () {
+    final bisWechsel =
+        rest.inMicroseconds % (Duration.microsecondsPerSecond * widget.takt);
+    _takt = Timer(Duration(microseconds: bisWechsel ~/ widget.takt + 1000), () {
       setState(() {});
       _stellen();
     });
@@ -273,7 +286,7 @@ class _CountdownState extends State<Countdown> {
   Widget build(BuildContext context) {
     final rest = _rest;
     return Zeittafel(
-      rest,
+      _voll(rest, widget.takt),
       hoehe: widget.hoehe,
       knapp: rest < widget.knappAb && rest > Duration.zero,
     );

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -12,6 +13,21 @@ Uhr = Callable[[], datetime]
 def serverzeit() -> datetime:
     """The only clock of the server; tests pass their own."""
     return datetime.now(UTC)
+
+
+@dataclass(frozen=True)
+class Takt:
+    """The clock of one game. That of a test game runs `faktor` times as fast from `ab` on; the engine knows
+    nothing of it, all its moments are by this clock."""
+
+    ab: datetime | None = None
+    faktor: int = 1
+
+    def um(self, echt: datetime) -> datetime:
+        return echt if self.ab is None else self.ab + (echt - self.ab) * self.faktor
+
+    def echt(self, zeit: datetime) -> datetime:
+        return zeit if self.ab is None else self.ab + (zeit - self.ab) / self.faktor
 
 
 def moment(tag: date, uhrzeit: time, zone: ZoneInfo, *, zweites: bool = False) -> datetime:

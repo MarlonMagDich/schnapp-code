@@ -54,6 +54,16 @@ class StartSeite extends StatelessWidget {
                 const StartSpiele(),
                 const SizedBox(height: 32),
                 OutlinedButton(
+                  onPressed: () => context.push('/statistik'),
+                  child: Text(texte.statTitel),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: () => context.push('/nachschlagen'),
+                  child: Text(texte.nachTitel),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(
                   onPressed: () => context.push('/ortung'),
                   child: Text(texte.startOrtungTesten),
                 ),

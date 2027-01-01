@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:schnapp/prototyp/berechtigung.dart';
 import 'package:schnapp/prototyp/geraet.dart';
+import 'package:schnapp/spiel/testspiel.dart';
 
 /// Null: this phone cannot tell.
 class MitteilungsErlaubnis extends AsyncNotifier<bool?> {
@@ -26,14 +27,15 @@ final Provider<List<String>?> fehltProvider = Provider.autoDispose((ref) {
   final mitteilungen = ref.watch(mitteilungsErlaubnisProvider);
   if (ortung.isLoading || mitteilungen.isLoading) return null;
   return [
-    ...switch (ortung.value) {
-      Erlaubnis.dienstAus => ['ortung_aus'],
-      Erlaubnis.offen ||
-      Erlaubnis.abgelehnt ||
-      Erlaubnis.gesperrt => ['standort'],
-      Erlaubnis.ungenau => ['genauer_standort'],
-      Erlaubnis.nurBeimVerwenden || Erlaubnis.immer || null => [],
-    },
+    if (!ref.watch(imTestspielProvider))
+      ...switch (ortung.value) {
+        Erlaubnis.dienstAus => ['ortung_aus'],
+        Erlaubnis.offen ||
+        Erlaubnis.abgelehnt ||
+        Erlaubnis.gesperrt => ['standort'],
+        Erlaubnis.ungenau => ['genauer_standort'],
+        Erlaubnis.nurBeimVerwenden || Erlaubnis.immer || null => [],
+      },
     if (mitteilungen.value == false) 'mitteilungen',
   ];
 });

@@ -107,8 +107,7 @@ void main() {
     final u = SpielUmgebung();
     u.namen['k2'] = {'name': 'Ben', 'symbol': 'anker', 'blockiert': true};
     await u.start(tester);
-    await tester.tap(find.text('Einstellungen'));
-    await echt(tester);
+    await tippe(tester, 'Einstellungen');
     await tippe(tester, 'Blockierte Personen');
     await tippe(tester, 'Ben');
     expect(find.text('Niemand blockiert'), findsOneWidget);

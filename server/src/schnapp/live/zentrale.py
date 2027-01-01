@@ -161,7 +161,7 @@ class Zentrale:
             if da == (z.gastgeber_weg_seit is None):
                 continue
             if da or time.monotonic() - tisch.gastgeber_weg >= GASTGEBER_GEDULD:
-                jetzt = self.ablage.uhr()
+                jetzt = await self.ablage.jetzt(spiel)
                 await self.ablage.ausfuehren(
                     spiel, Aktion("gastgeber_verbindung", jetzt, jetzt, daten={"da": da})
                 )

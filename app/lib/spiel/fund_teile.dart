@@ -93,7 +93,7 @@ class FundTeil extends ConsumerStatefulWidget {
 class _FundTeilState extends ConsumerState<FundTeil> {
   Timer? _frist;
 
-  DateTime _jetzt() => DateTime.now().add(widget.stand.versatz);
+  DateTime _jetzt() => widget.stand.jetzt();
 
   @override
   void initState() {
@@ -123,7 +123,8 @@ class _FundTeilState extends ConsumerState<FundTeil> {
             if (rest > Duration.zero) rest,
     ]..sort();
     if (naechste.isEmpty) return;
-    _frist = Timer(naechste.first + const Duration(seconds: 1), () {
+    final rest = naechste.first ~/ widget.stand.takt;
+    _frist = Timer(rest + const Duration(seconds: 1), () {
       setState(() {});
       _stellen();
     });
@@ -295,7 +296,12 @@ class _FundTeilState extends ConsumerState<FundTeil> {
         const SizedBox(height: Abstand.xs),
         Align(
           alignment: Alignment.centerLeft,
-          child: Countdown(ende: ab, jetzt: _jetzt, hoehe: 28),
+          child: Countdown(
+            ende: ab,
+            jetzt: _jetzt,
+            takt: widget.stand.takt,
+            hoehe: 28,
+          ),
         ),
       ];
     }

@@ -24,6 +24,7 @@ import 'package:schnapp/spiel/fragen_teile.dart';
 import 'package:schnapp/spiel/karte_in_worten.dart';
 import 'package:schnapp/spiel/spiel_karte.dart';
 import 'package:schnapp/spiel/teams.dart';
+import 'package:schnapp/spiel/testspiel.dart';
 
 /// All questions of the round with answer and effect on the map, and the map in words.
 class AntwortenSeite extends ConsumerStatefulWidget {
@@ -98,6 +99,7 @@ class _AntwortenSeiteState extends ConsumerState<AntwortenSeite> {
                       ))
               : KartenAnsicht(
                   steuerung: _steuerung,
+                  figur: ref.watch(testFigurProvider)?.ort,
                   start: gebiet.grenzen,
                   ganz: gebiet.grenzen,
                   beschreibung: gewaehlt == null

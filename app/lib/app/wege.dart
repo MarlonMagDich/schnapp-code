@@ -20,11 +20,14 @@ import 'package:schnapp/spiel/chat_seite.dart';
 import 'package:schnapp/spiel/einladung_seite.dart';
 import 'package:schnapp/spiel/fragen_seite.dart';
 import 'package:schnapp/spiel/karten_seite.dart';
+import 'package:schnapp/spiel/nachschlagen.dart';
 import 'package:schnapp/spiel/neues_spiel_seite.dart';
 import 'package:schnapp/spiel/spiel_dienst.dart';
 import 'package:schnapp/spiel/spiel_regeln_seite.dart';
 import 'package:schnapp/spiel/spiel_seite.dart';
+import 'package:schnapp/spiel/testspiel_seite.dart';
 import 'package:schnapp/start/start_seite.dart';
+import 'package:schnapp/statistik/statistik_seite.dart';
 
 /// Pages that need no account.
 const _immer = {
@@ -88,6 +91,7 @@ GoRouter wege({
       builder: (_, _) => const StartSeite(),
       routes: [
         GoRoute(path: 'neu', builder: (_, _) => const NeuesSpielSeite()),
+        GoRoute(path: 'testspiel', builder: (_, _) => const TestspielSeite()),
         GoRoute(path: 'code', builder: (_, _) => const CodeSeite()),
         GoRoute(
           path: 'e/:code',
@@ -114,11 +118,30 @@ GoRouter wege({
               builder: (_, ziel) => ChatSeite(ziel.pathParameters['id']!),
             ),
             GoRoute(
+              path: 'nachschlagen',
+              builder: (_, ziel) =>
+                  NachschlagenSeite(spiel: ziel.pathParameters['id']),
+            ),
+            GoRoute(
               path: 'regeln',
               builder: (_, ziel) =>
                   SpielRegelnSeite(ziel.pathParameters['id']!),
             ),
           ],
+        ),
+      ],
+    ),
+    GoRoute(
+      path: '/nachschlagen',
+      builder: (_, _) => const NachschlagenSeite(),
+    ),
+    GoRoute(
+      path: '/statistik',
+      builder: (_, _) => const StatistikSeite(),
+      routes: [
+        GoRoute(
+          path: ':id',
+          builder: (_, ziel) => RueckblickSeite(ziel.pathParameters['id']!),
         ),
       ],
     ),

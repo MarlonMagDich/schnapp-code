@@ -4,7 +4,7 @@ import 'package:schnapp/l10n/texte.dart';
 import 'package:schnapp/live/live_verbindung.dart';
 import 'package:schnapp/live/schnittstelle.g.dart';
 import 'package:schnapp/ortung/ortung.dart';
-import 'package:schnapp/prototyp/geraet.dart';
+import 'package:schnapp/spiel/testspiel.dart';
 
 /// Sends [was] with the place of this phone; returns why it could not be sent. The server decides; a refusal
 /// appears on top of the page of the game. [noch]: the page is still there.
@@ -28,7 +28,7 @@ Future<String?> aktionMitOrt(
   try {
     pruefen();
     if (!gilt) throw StateError('not located now');
-    final p = await ref.read(geraetProvider).standort();
+    final p = await ref.read(ortungsGeraetProvider).standort();
     pruefen();
     if (!gilt || !noch()) throw StateError('too late');
     await live.tun(

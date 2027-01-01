@@ -17,11 +17,13 @@ from fastapi import APIRouter, Request
 from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
 
+from schnapp.ablage import Ablage
 from schnapp.deps import CurrentAccount
 from schnapp.errors import ApiError
 from schnapp.geo.ebene import RASTER, Ebene, als_geojson, vereinigt
 from schnapp.geo.kugel import Ort
 from schnapp.live import sichtbar
+from schnapp.reichweite.runden import Runden
 from schnapp.spiel import fragen
 from schnapp.spiel.kern import Spiel
 from schnapp.spiel.zustand import Antwort, Zustand
@@ -159,9 +161,15 @@ async def katalog(request: Request, konto: CurrentAccount, spiel: UUID) -> dict:
 @router.get("/v1/spiele/{spiel}/ausgeschlossen")
 async def flaechen(request: Request, konto: CurrentAccount, spiel: UUID) -> dict:
     """Ruled-out areas of this round, each and together, for whoever may see the answers."""
+    app = request.app.state
+    return await lesen_fuer(app.ablage, app.flaechen, app.reichweiten, spiel, str(konto.id))
 
+
+async def lesen_fuer(
+    ablage: Ablage, rechner: Flaechen, reichweiten: Runden, spiel: UUID, konto: str
+) -> dict[str, Any]:
     def lesen(s: Spiel) -> tuple:
-        team, r = _team(s, str(konto.id)), s.z.runde
+        team, r = _team(s, konto), s.z.runde
         antworten = sichtbar.antworten(s.z, team)
         # Copies: the calculation runs beside the game
         liste = [
@@ -173,11 +181,11 @@ async def flaechen(request: Request, konto: CurrentAccount, spiel: UUID) -> dict
         return (r and r.nr), ebenen, liste, s.z.regeln.zonenradius_m, orte
 
     # Nobody from outside the game may set off a query to the timetables
-    await request.app.state.ablage.ansehen(spiel, lambda s: _team(s, str(konto.id)))
-    await request.app.state.reichweiten.nachholen(spiel)
-    nr, ebenen, liste, radius, orte = await request.app.state.ablage.ansehen(spiel, lesen)
-    ergebnis = await request.app.state.flaechen.rechnen(spiel, ebenen, liste, radius)
-    if nr != await request.app.state.ablage.ansehen(spiel, lambda s: s.z.runde and s.z.runde.nr):
-        request.app.state.flaechen.vergessen(spiel)  # the round ended meanwhile
+    await ablage.ansehen(spiel, lambda s: _team(s, konto))
+    await reichweiten.nachholen(spiel)
+    nr, ebenen, liste, radius, orte = await ablage.ansehen(spiel, lesen)
+    ergebnis = await rechner.rechnen(spiel, ebenen, liste, radius)
+    if nr != await ablage.ansehen(spiel, lambda s: s.z.runde and s.z.runde.nr):
+        rechner.vergessen(spiel)  # the round ended meanwhile
     antworten = [a | o for a, o in zip(ergebnis["antworten"], orte, strict=True)]
     return {"runde": nr, **ergebnis, "antworten": antworten}

@@ -31,7 +31,7 @@ async def hinweis() -> dict:
 
 async def pruefe_bestaetigt(conn: AsyncConnection, konto: UUID | str) -> None:
     """The one check on every way into a game: creating, joining, invitation link."""
-    cursor = await conn.execute("SELECT notice_version FROM accounts WHERE id = %s", (konto,))
+    cursor = await conn.execute("SELECT notice_version, simulated FROM accounts WHERE id = %s", (konto,))
     zeile = await cursor.fetchone()
-    if zeile is None or zeile[0] != VERSION:
+    if zeile is None or (zeile[0] != VERSION and not zeile[1]):  # simulated ones read nothing
         raise ApiError("hinweis_fehlt")

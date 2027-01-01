@@ -31,6 +31,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Ortung testen'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Ortung testen'));
     await tester.pumpAndSettle();
   }
@@ -150,6 +152,8 @@ void main() {
     expect(find.text('Ortung läuft'), findsNothing);
     expect(geraet.ortet, isFalse);
 
+    await tester.ensureVisible(find.text('Ortung testen'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Ortung testen'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Uhr, Sparsam'), findsOneWidget);

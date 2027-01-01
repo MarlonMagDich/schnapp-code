@@ -31,6 +31,7 @@ import 'package:schnapp/ortung/ortung.dart';
 import 'package:schnapp/ortung/ortung_plan.dart';
 import 'package:schnapp/spiel/chat.dart';
 import 'package:schnapp/spiel/effekt.dart';
+import 'package:schnapp/spiel/ergebnis.dart';
 import 'package:schnapp/spiel/flaechen.dart';
 import 'package:schnapp/spiel/fluch_teile.dart';
 import 'package:schnapp/spiel/foto.dart';
@@ -47,6 +48,8 @@ import 'package:schnapp/spiel/spiel_dienst.dart';
 import 'package:schnapp/spiel/spiel_karte.dart';
 import 'package:schnapp/spiel/spieluhr.dart';
 import 'package:schnapp/spiel/teams.dart';
+import 'package:schnapp/spiel/test_tipps.dart';
+import 'package:schnapp/spiel/testspiel.dart';
 
 /// Place in the form of the server.
 Ort? ortAus(Object? json) => json is Map
@@ -110,7 +113,7 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
   Map<String, dynamic> get _runde => _sicht.runde!;
   Ort? get _mitte => ortAus(_runde['mitte']);
   double get _radius => (_sicht.regeln['zonenradius_m'] as num).toDouble();
-  DateTime _jetzt() => DateTime.now().add(widget.stand.versatz);
+  DateTime _jetzt() => widget.stand.jetzt();
 
   @override
   void initState() {
@@ -366,6 +369,7 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
       ],
       kinder: [
         SpielVerbindung(widget.spiel),
+        TestTipp(sicht: _sicht, konto: widget.stand.konto),
         ..._stillstand(t),
         FundTeil(
           spiel: widget.spiel,
@@ -576,11 +580,18 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
         for (final o in orte)
           if (o.team.id != meinTeam) entfernung(hier, o.ort),
     ]..sort();
+    final figur = ref.watch(testFigurProvider);
     final marken = [
       for (final o in orte)
-        // This phone already has the dot of the system
-        if (o.team.id != meinTeam || !selbst)
+        // This phone already has the dot of the system, in a test game the figure
+        if (o.team.id != meinTeam || !selbst && figur?.ort == null)
           KartenMarke(id: o.team.id, team: o.team.zeichen, ort: o.ort),
+      if (figur?.ort case final ort? when meinTeam != null)
+        KartenMarke(
+          id: meinTeam,
+          team: beteiligt(_sicht, meinTeam).zeichen,
+          ort: ort,
+        ),
     ];
     final flaechen = versteckt
         ? null
@@ -590,8 +601,13 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
         : ortAus((_runde['thermometer'] as Map?)?[meinTeam]);
     final weg = [
       if (start != null && hier != null) KartenForm([start, hier.nahe(start)]),
+      if (figur case TestStand(:final ort?, :final ziel?))
+        KartenForm([ort, ziel]),
     ];
-    final stellen = [if (start != null) KartenStelle(start, '')];
+    final stellen = [
+      if (start != null) KartenStelle(start, ''),
+      if (figur?.ziel case final ziel?) KartenStelle(ziel, ''),
+    ];
     // Given away by „Umzug“; both sides see it
     final alte = [
       for (final o in _runde['alte_zonen'] as List? ?? const []) ?ortAus(o),
@@ -605,6 +621,10 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
       animation: Listenable.merge([_schluss, _lauf]),
       builder: (context, _) => KartenAnsicht(
         steuerung: _steuerung,
+        figur: figur?.ort,
+        onTippen: figur == null
+            ? null
+            : ref.read(testspielProvider.notifier).geheZu,
         start: mitte == null
             ? gebiet.grenzen
             : Grenzen.um(kreis(mitte, _radius * 1.2, ecken: 8)),
@@ -688,7 +708,12 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
       alignment: Alignment.centerLeft,
       child: ende == null
           ? Zeittafel(spielzeit - uhr.um(_jetzt()), hoehe: 48)
-          : Countdown(ende: ende, jetzt: _jetzt, hoehe: 48),
+          : Countdown(
+              ende: ende,
+              jetzt: _jetzt,
+              takt: widget.stand.takt,
+              hoehe: 48,
+            ),
     );
   }
 
@@ -697,6 +722,7 @@ class _RundeAnsichtState extends ConsumerState<RundeAnsicht>
     child: Stoppuhr(
       stand: () => versteckzeit(_sicht, _jetzt()),
       laeuft: Spieluhr.von(_sicht).laeuft && _runde['steht_seit_s'] == null,
+      takt: widget.stand.takt,
       hoehe: 48,
     ),
   );

@@ -10,6 +10,7 @@ import 'package:schnapp/ortung/ortung_plan.dart';
 import 'package:schnapp/prototyp/berechtigung.dart';
 import 'package:schnapp/prototyp/geraet.dart';
 import 'package:schnapp/prototyp/protokoll.dart';
+import 'package:schnapp/spiel/testspiel.dart';
 
 /// Where this phone is and since when, as long as it locates its team.
 @immutable
@@ -55,7 +56,7 @@ class Ortung extends Notifier<OrtungsStand> {
   AkkuStand? _akku;
   DateTime? _akkuUm;
 
-  Geraet get _geraet => ref.read(geraetProvider);
+  Geraet get _geraet => ref.read(ortungsGeraetProvider);
 
   @override
   OrtungsStand build() {
@@ -156,7 +157,8 @@ class Ortung extends Notifier<OrtungsStand> {
       // The future still holds the old answer while listeners are told of a new one
       final geladen = await ref.read(erlaubnisProvider.future);
       final erlaubnis = ref.read(erlaubnisProvider).value ?? geladen;
-      if (!erlaubnis.genuegt || !state.soll || !_vorn) return;
+      final erlaubt = erlaubnis.genuegt || ref.read(imTestspielProvider);
+      if (!erlaubt || !state.soll || !_vorn) return;
       if (_strom case final alt?) {
         _strom = null;
         await alt.cancel();

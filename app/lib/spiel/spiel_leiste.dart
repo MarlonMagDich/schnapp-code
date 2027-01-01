@@ -10,6 +10,7 @@ import 'package:schnapp/live/live_verbindung.dart';
 import 'package:schnapp/live/speicher.dart';
 import 'package:schnapp/ortung/ortung.dart';
 import 'package:schnapp/spiel/notfall.dart';
+import 'package:schnapp/spiel/testspiel.dart';
 
 /// Above every page while a game runs: whether this phone is located, and the emergency button. It lies outside
 /// the pages, so no page, sheet, keyboard or dialog can cover it.
@@ -41,6 +42,7 @@ class _SpielLeisteState extends ConsumerState<SpielLeiste> {
     final unterwegs = wartend.any(
       (a) => a.was == Speicher.notfall && a.abgelehnt == null,
     );
+    final test = ref.watch(imTestspielProvider);
     return ValueListenableBuilder(
       valueListenable: widget.live.stand,
       builder: (context, stand, _) {
@@ -52,6 +54,7 @@ class _SpielLeisteState extends ConsumerState<SpielLeiste> {
             t.notfallWartet,
           ),
           _ when notfall => (Icons.sos, t.notfallLeiste),
+          _ when test => (Icons.smart_toy_outlined, t.testLeiste(stand.takt)),
           _ when soll && fehlt => (Icons.location_off, t.leisteSpielFehlt),
           _ when soll => (Icons.my_location, t.leisteSpiel),
           _ => (null, t.leisteSpielLaeuft),

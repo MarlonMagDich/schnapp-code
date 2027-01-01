@@ -14,6 +14,7 @@ import re
 import time
 from collections.abc import Callable
 from contextlib import suppress
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -25,6 +26,7 @@ from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 from starlette.requests import ClientDisconnect
 
+from schnapp.ablage import Ablage
 from schnapp.deps import CurrentAccount
 from schnapp.errors import ApiError, spielfehler
 from schnapp.live import sichtbar
@@ -179,7 +181,6 @@ async def senden(
     is open by the time the picture is here, it does not get this photo. `id` is the id of
     the action (S-92): sending it again after a lost answer does no harm. The photo leaves
     for the seekers at once."""
-    ablage = request.app.state.ablage
 
     def offen(s: Spiel) -> None:
         r, wer = s.z.runde, _wer(s, konto)
@@ -191,8 +192,7 @@ async def senden(
         if not frage.daten["foto"]:
             raise Abgelehnt("antwort_fest")
 
-    def aktion(antwort: dict | None = None) -> Aktion:
-        jetzt = ablage.uhr()
+    def aktion(jetzt: datetime, antwort: dict | None = None) -> Aktion:
         daten = {"fuer": str(fuer), "runde": runde, "nr": nr, "antwort": antwort}
         return Aktion("antwort_senden", jetzt, jetzt, str(konto.id), None, daten, id=id)
 
@@ -204,7 +204,6 @@ async def beweisen(
     request: Request, konto: CurrentAccount, spiel: UUID, runde: int, nr: int, id: Annotated[UUID, Query()]
 ) -> Response:
     """The proof that ends a curse: `nr` of this curse in this round, all else as for an answer (S-141)."""
-    ablage = request.app.state.ablage
 
     def offen(s: Spiel) -> None:
         r, wer = s.z.runde, _wer(s, konto)
@@ -212,12 +211,24 @@ async def beweisen(
         if fluch is None or fluch.fuer != wer.team or fluch.bis is not None:
             raise Abgelehnt("kein_fluch")
 
-    def aktion(foto: dict | None = None) -> Aktion:
-        jetzt = ablage.uhr()
+    def aktion(jetzt: datetime, foto: dict | None = None) -> Aktion:
         daten = {"runde": runde, "nr": nr, "foto": foto}
         return Aktion("fluch_loesen", jetzt, jetzt, str(konto.id), None, daten, id=id)
 
     return await _annehmen(request, konto, spiel, offen, aktion)
+
+
+async def uebergeben(
+    ablage: Ablage, fotos: Fotos, spiel: UUID, konto: UUID, aktion: Callable[..., Aktion], jpeg: bytes
+) -> None:
+    """The photo and the action it belongs to, or neither of them."""
+    kennung = uuid4()
+    await ablage.ausfuehren(
+        spiel,
+        aktion(await ablage.jetzt(spiel), {"foto": str(kennung)}),
+        nur_mitglied=True,
+        dazu=lambda conn: fotos.ablegen(conn, kennung, spiel, konto, jpeg),
+    )
 
 
 def _wer(s: Spiel, konto: CurrentAccount) -> Spieler:
@@ -237,7 +248,7 @@ async def _annehmen(
     """`offen` says before the body is read whether anybody waits for this photo; `aktion` hands it over."""
     ablage, fotos = request.app.state.ablage, request.app.state.fotos
     try:
-        if await ablage.schon_ausgefuehrt(spiel, aktion()):
+        if await ablage.schon_ausgefuehrt(spiel, aktion(await ablage.jetzt(spiel))):
             return Response(status_code=204)
         await ablage.ansehen(spiel, offen)
         async with fotos.empfang:
@@ -245,15 +256,7 @@ async def _annehmen(
             async with fotos.rechnen:
                 jpeg = await asyncio.to_thread(verkleinern, roh)
         # Shielded: a complete photo answers the question even if the app hangs up now
-        kennung = uuid4()
-        await asyncio.shield(
-            ablage.ausfuehren(
-                spiel,
-                aktion({"foto": str(kennung)}),
-                nur_mitglied=True,
-                dazu=lambda conn: fotos.ablegen(conn, kennung, spiel, konto.id, jpeg),
-            )
-        )
+        await asyncio.shield(uebergeben(ablage, fotos, spiel, konto.id, aktion, jpeg))
     except Abgelehnt as grund:
         await _verwerfen(request)
         return spielfehler(grund)

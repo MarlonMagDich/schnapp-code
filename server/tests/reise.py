@@ -1,4 +1,4 @@
-"""Two phones from the invitation to the start and the end of a game: the real app against a real server.
+"""The real app against a real server: two phones from the invitation to the end, and one person alone.
 
 Not part of the normal checks (needs Flutter): uv run --no-sync pytest -q tests/reise.py
 """
@@ -20,6 +20,7 @@ from test_spiele import KREIS, Leute, leute  # noqa: F401
 from schnapp import hinweis
 from schnapp.reichweite import erreichbar, runden
 from schnapp.spiel import karten, wertung
+from schnapp.testspiel import betrieb, wege
 
 FLUTTER = os.environ.get("SCHNAPP_FLUTTER", str(Path.home() / ".cache/flutter-3.47.5/flutter/bin"))
 APP = Path(__file__).parents[2] / "app"
@@ -140,3 +141,49 @@ async def test_two_phones_from_the_invitation_to_the_start(
             # The whole group: Flutter leaves the app itself running otherwise
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(handys.pid, signal.SIGKILL)
+
+
+async def test_a_test_game_alone(settings, firebase, database, tmp_path, monkeypatch):  # noqa: F811
+    """One person, one phone, the simulated players of the server: both rounds until the award ceremony."""
+    monkeypatch.setattr(betrieb, "FAKTOR", 60)
+    monkeypatch.setattr(wege, "FAKTOR", 60)
+    monkeypatch.setattr(betrieb, "SCHRITT_S", 0.5)
+    async with (
+        server(settings, firebase) as app,
+        httpx.AsyncClient(base_url=f"http://127.0.0.1:{app.state.port}") as c,
+    ):
+        leute = Leute(c, firebase, database)
+        await leute.konto("mia")
+        protokoll = tmp_path / "flutter.log"
+        handy = await asyncio.create_subprocess_exec(
+            *(f"{FLUTTER}/flutter", "test", "--no-pub", "-r", "expanded"),
+            f"--dart-define=SERVER=http://127.0.0.1:{app.state.port}",
+            "test/spiel/reise_allein_test.dart",
+            cwd=APP,
+            env=os.environ | {"REISE_TOKEN": firebase.token(sub="mia"), "REISE_ORDNER": str(tmp_path)},
+            stdout=protokoll.open("wb"),
+            stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
+        try:
+            async with asyncio.timeout(360):
+                while handy.returncode is None:
+                    # Where somebody would find them with the eyes
+                    orte = leute.sql(
+                        "SELECT location FROM events WHERE kind = 'mitte_gesetzt' AND location IS NOT NULL"
+                        " ORDER BY seq LIMIT 1"
+                    )
+                    if orte and not (tmp_path / "mitte").exists():
+                        (tmp_path / "neu").write_text(json.dumps([orte[0][0]["lat"], orte[0][0]["lon"]]))
+                        (tmp_path / "neu").rename(tmp_path / "mitte")
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(handy.wait(), 0.5)
+            assert handy.returncode == 0, protokoll.read_text(errors="replace")[-6000:]
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(handy.pid, signal.SIGKILL)
+        arten = [a for (a,) in leute.sql("SELECT kind FROM events ORDER BY seq")]
+        assert arten.count("fund_bestaetigt") == arten.count("runde_beendet") == 2
+        assert leute.sql("SELECT payload->>'grund' FROM events WHERE kind = 'spiel_beendet'") == [
+            ("alle_dran",)
+        ]

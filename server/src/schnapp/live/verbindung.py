@@ -5,11 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import secrets
 import time
 from datetime import datetime
 from typing import Any
-from uuid import uuid4
 
 import psycopg
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -21,12 +19,12 @@ from schnapp.auth import LEEWAY, AuthUnavailable, Identity, InvalidToken
 from schnapp.deps import load_account
 from schnapp.errors import TEXTS, ApiError
 from schnapp.live import protokoll as p
+from schnapp.live.aktion import Unzulaessig, aktion, lesen
 from schnapp.live.sichtbar import STROM
 from schnapp.live.strom import Strom
 from schnapp.live.zentrale import Verbindung, Zentrale
 from schnapp.logs import describe
 from schnapp.spiel.fehler import TEXTE, Abgelehnt
-from schnapp.spiel.kern import Aktion
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -142,7 +140,8 @@ async def _bedienen(ws: WebSocket, leitung: _Leitung) -> None:
             konto=verbindung.konto,
             strom=STROM,
             von_vorn=von_vorn,
-            zeit=zentrale.ablage.uhr().isoformat(),
+            zeit=(await zentrale.ablage.jetzt(erste.spiel)).isoformat(),
+            takt=(await zentrale.ablage.takt(erste.spiel)).faktor,
         )
         verbindung.neu.set()
         sitzung = _Sitzung(app, leitung, verbindung, strom, ausweis)
@@ -205,7 +204,9 @@ class _Sitzung:
                 continue
             match n:
                 case p.Ping():
-                    await self.leitung.senden("pong", zeit=self.zentrale.ablage.uhr().isoformat())
+                    await self.leitung.senden(
+                        "pong", zeit=(await self.zentrale.ablage.jetzt(self.v.spiel)).isoformat()
+                    )
                 case p.Token():
                     neu = await self.app.verifier.verify(n.token)
                     if neu.uid != self.ausweis.uid:
@@ -220,34 +221,17 @@ class _Sitzung:
         # Never a limit in front of a call for help
         if n.was != "notfall_ausloesen" and not self.app.account_limiter.allow(self.ausweis.uid):
             return await self._quittung(str(n.id), "zu_viele_anfragen", endgueltig=False)
-        if n.was not in p.AKTIONEN:
-            return await self._quittung(str(n.id), "aktion_unbekannt", endgueltig=True)
+        ablage = self.zentrale.ablage
         try:
-            daten = p.AKTIONEN[n.was].model_validate(n.daten).model_dump()
-        except ValidationError:
-            return await self._quittung(str(n.id), "eingabe_ungueltig", endgueltig=True)
-        if n.ort is not None and n.was not in p.MIT_ORT:
-            return await self._quittung(str(n.id), "eingabe_ungueltig", endgueltig=True)
-        # Chosen here, never by the phone
-        if n.was == "team_anlegen":
-            daten["team"] = str(uuid4())
-        elif n.was == "spiel_starten":
-            daten["zufall"] = secrets.randbits(53)
-        jetzt = self.zentrale.ablage.uhr()
-        if n.was == p.CHAT:
-            return await self._nachricht(n, daten, p.geschehen_um(jetzt, n.zeit, n.gesendet))
-        aktion = Aktion(
-            art=n.was,
-            zeit=p.geschehen_um(jetzt, n.zeit, n.gesendet),
-            empfangen=jetzt,
-            spieler=self.v.konto,
-            daten=daten,
-            ort=None if n.ort is None else n.ort.model_dump(exclude_none=True),
-            id=n.id,
-        )
+            daten = lesen(n)
+        except Unzulaessig as grund:
+            return await self._quittung(str(n.id), grund.code, endgueltig=True)
+        if n.was == p.CHAT:  # by the real time, also in a test game
+            return await self._nachricht(n, daten, p.geschehen_um(ablage.uhr(), n.zeit, n.gesendet))
         try:
+            zug = aktion(n, daten, self.v.konto, ablage.uhr, await ablage.takt(self.v.spiel))
             # Shielded: a phone that hangs up must not tear storing and telling the others apart
-            await asyncio.shield(self.zentrale.ablage.ausfuehren(self.v.spiel, aktion, nur_mitglied=True))
+            await asyncio.shield(ablage.ausfuehren(self.v.spiel, zug, nur_mitglied=True))
         except Abgelehnt as grund:
             return await self._quittung(str(n.id), grund.code, endgueltig=True)
         except (psycopg.OperationalError, PoolTimeout):

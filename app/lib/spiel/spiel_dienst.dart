@@ -8,6 +8,7 @@ import 'package:schnapp/konto/konto_leitung.dart';
 import 'package:schnapp/konto/server.dart';
 import 'package:schnapp/spiel/foto.dart';
 import 'package:schnapp/spiel/regeln.dart';
+import 'package:schnapp/spiel/testspiel.dart';
 
 enum Spielmodus {
   klassisch,
@@ -23,6 +24,7 @@ class const MeinSpiel({
   required final Spielmodus modus,
   required final bool lobby,
   required final int spieler,
+  final bool test = false,
 });
 
 /// What somebody is invited to.
@@ -113,6 +115,7 @@ class SpielDienst(final Ref _ref) {
         modus: Spielmodus.von(s['modus']),
         lobby: s['stand'] == 'lobby',
         spieler: s['spieler']! as int,
+        test: s['test'] == true,
       ),
   ];
 
@@ -128,6 +131,21 @@ class SpielDienst(final Ref _ref) {
     });
     _ref.invalidate(meineSpieleProvider);
     return antwort['spiel']! as String;
+  }
+
+  /// Against simulated players; without [ort] at the example place.
+  Future<String> testspiel({
+    required bool sucht,
+    Map<String, Object?>? ort,
+  }) async {
+    final a = await _frage('POST', '/v1/testspiel', {
+      'rolle': sucht ? 'sucher' : 'verstecker',
+      'ort': ?ort,
+    });
+    final spiel = a['spiel']! as String;
+    _ref.read(testspielProvider.notifier).merken(spiel, a['takt']! as int);
+    _ref.invalidate(meineSpieleProvider);
+    return spiel;
   }
 
   Future<Einblick> einladungAnsehen(String code) async {

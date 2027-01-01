@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:schnapp/gestaltung/auge.dart';
+import 'package:schnapp/gestaltung/bausteine/auswahl.dart';
 import 'package:schnapp/gestaltung/bausteine/blatt.dart';
 import 'package:schnapp/gestaltung/bausteine/flaeche.dart';
 import 'package:schnapp/gestaltung/bausteine/knopf.dart';
@@ -26,10 +27,26 @@ String? siegerSatz(Texte t, SpielSicht sicht, String? meinTeam) =>
 /// The end of a game: winners, standing and all rounds. What the ceremony on the stage showed stands here again,
 /// and every round opens with its full report: the last one goes straight to this page.
 class SiegerehrungSeite extends StatelessWidget {
-  const new({required this.sicht, required this.meinTeam, super.key});
+  const new({
+    required this.sicht,
+    required this.meinTeam,
+    this.test = false,
+    this.titel,
+    this.untertitel,
+    this.runde,
+    super.key,
+  });
 
   final SpielSicht sicht;
   final String? meinTeam;
+
+  /// A game against simulated players.
+  final bool test;
+
+  /// Looked at again later: title in the bar, when it was, and what else there is to a round.
+  final String? titel;
+  final String? untertitel;
+  final List<Widget> Function(int nr)? runde;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +55,10 @@ class SiegerehrungSeite extends StatelessWidget {
     final sieger = [for (final id in sicht.sieger) beteiligt(sicht, id)];
     final runden = ergebnisseAus(sicht);
     return Seite(
-      unten: [Knopf(t.zumStart, onPressed: () => context.go('/'))],
+      titel: titel,
+      unten: [
+        if (titel == null) Knopf(t.zumStart, onPressed: () => context.go('/')),
+      ],
       kinder: [
         const SizedBox(height: Abstand.xl),
         if (sieger.isEmpty)
@@ -53,6 +73,10 @@ class SiegerehrungSeite extends StatelessWidget {
             ],
           ),
         const SizedBox(height: Abstand.l),
+        if (test) ...[
+          Center(child: Plakette(t.testTitel, icon: Icons.smart_toy_outlined)),
+          const SizedBox(height: Abstand.s),
+        ],
         Ueberschrift(satz ?? t.spielVorbei, mittig: true),
         const SizedBox(height: Abstand.s),
         Text(
@@ -61,12 +85,16 @@ class SiegerehrungSeite extends StatelessWidget {
                   aufzaehlung(t, [for (final s in sieger) s.name]),
                 )
               : satz != null
-              ? t.spielVorbeiText
+              ? untertitel ?? t.spielVorbeiText
               : sicht.endeGrund == 'notfall'
               ? t.spielVorbeiNotfall
               : t.ehrungOhneText,
           textAlign: TextAlign.center,
         ),
+        if (test) ...[
+          const SizedBox(height: Abstand.s),
+          Text(t.testZaehltNicht, textAlign: TextAlign.center),
+        ],
         Abschnitt(satz == null ? t.ehrungStandOhne : t.ehrungStand),
         Rangliste(sicht: sicht, meinTeam: meinTeam),
         if (mitPunkten(sicht)) ...[
@@ -98,7 +126,13 @@ class SiegerehrungSeite extends StatelessWidget {
                   zeigeBlatt<void>(
                     context,
                     titel: t.ehrungRunde(r.nr),
-                    inhalt: (_) => RundenBericht(sicht: sicht, runde: r),
+                    inhalt: (_) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        RundenBericht(sicht: sicht, runde: r),
+                        ...?runde?.call(r.nr),
+                      ],
+                    ),
                   ),
                 ),
               ),

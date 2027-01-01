@@ -17,7 +17,6 @@ import 'package:schnapp/live/live_verbindung.dart';
 import 'package:schnapp/live/schnittstelle.g.dart';
 import 'package:schnapp/live/verbindungs_anzeige.dart';
 import 'package:schnapp/prototyp/berechtigung.dart';
-import 'package:schnapp/prototyp/geraet.dart';
 import 'package:schnapp/spiel/bereitschaft.dart';
 import 'package:schnapp/spiel/chat.dart';
 import 'package:schnapp/spiel/einladung_teil.dart';
@@ -33,6 +32,8 @@ import 'package:schnapp/spiel/siegerehrung.dart';
 import 'package:schnapp/spiel/spiel_dienst.dart';
 import 'package:schnapp/spiel/team_teile.dart';
 import 'package:schnapp/spiel/teams.dart';
+import 'package:schnapp/spiel/test_tipps.dart';
+import 'package:schnapp/spiel/testspiel.dart';
 
 /// A game from the lobby to its end; a running round has its own view (`runde_ansicht.dart`).
 class SpielSeite extends ConsumerStatefulWidget {
@@ -143,8 +144,7 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
   Duration? _bisUebernahme(SpielSicht sicht) {
     final seit = DateTime.tryParse(sicht.gastgeberWegSeit ?? '');
     if (seit == null) return null;
-    final jetzt = DateTime.now().add(_live.stand.value.versatz);
-    return _gastgeberFrist - jetzt.difference(seit);
+    return _gastgeberFrist - _live.stand.value.jetzt().difference(seit);
   }
 
   static Mitspieler? _ich(SpielSicht sicht, String? konto) =>
@@ -175,7 +175,7 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
     });
     String? fehler;
     try {
-      final ort = await ref.read(geraetProvider).standort();
+      final ort = await ref.read(ortungsGeraetProvider).standort();
       await _live.tun(
         AktionArt.spielStarten,
         ort: {
@@ -246,6 +246,7 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
           return SiegerehrungSeite(
             sicht: sicht,
             meinTeam: _ich(sicht, stand.konto)?.team,
+            test: ref.read(testspielProvider)?.spiel == widget.spiel,
           );
         }
         if (sicht.phase == 'ende') {
@@ -272,6 +273,7 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
     final fehlt = ref.watch(fehltProvider) ?? const <String>[];
     final vorher = sicht.regelnVorher;
     final runde = sicht.runde != null;
+    final test = ref.watch(imTestspielProvider);
     final mehr = [
       if (uebernahme != null && !host) ...[
         const SizedBox(height: Abstand.s),
@@ -291,7 +293,7 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
         Abschnitt(t.regelnNeu),
         RegelAenderungen(vorher: Regeln(vorher), jetzt: Regeln(sicht.regeln)),
       ],
-      if (daten != null && !runde)
+      if (daten != null && !runde && !test)
         EinladungTeil(spiel: widget.spiel, daten: daten, host: host),
       if (fehlt.isNotEmpty) ...[
         Abschnitt(t.fehltTitel),
@@ -307,7 +309,7 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
           ],
         ),
       ],
-      if (daten != null && runde)
+      if (daten != null && runde && !test)
         EinladungTeil(spiel: widget.spiel, daten: daten, host: host),
       Abschnitt(t.teamsTitel),
       TeamListe(
@@ -428,6 +430,7 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
       ],
       kinder: [
         SpielVerbindung(widget.spiel),
+        TestTipp(sicht: sicht, konto: stand.konto),
         if (lobby) SicherZeile(widget.spiel),
         if (!lobby) ..._wechsel(t, sicht, ich, host: host),
         ...mehr,
@@ -486,7 +489,7 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
     });
     String? fehler;
     try {
-      final ort = await ref.read(geraetProvider).standort();
+      final ort = await ref.read(ortungsGeraetProvider).standort();
       // Somebody else may have started meanwhile
       if (_live.stand.value.sicht?.phase == 'wechsel') {
         await _live.tun(

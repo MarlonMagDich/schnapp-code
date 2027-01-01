@@ -16,6 +16,7 @@ import 'package:schnapp/gestaltung/signalgeber.dart';
 import 'package:schnapp/konto/konto_leitung.dart';
 import 'package:schnapp/konto/profil_symbole.dart';
 import 'package:schnapp/l10n/texte.dart';
+import 'package:schnapp/spiel/testspiel.dart';
 
 final versionProvider = FutureProvider<String>((_) async {
   final paket = await PackageInfo.fromPlatform();
@@ -123,6 +124,17 @@ class EinstellungenSeite extends ConsumerWidget {
         ZeilenGruppe(
           zeilen: [
             Zeile(t.einfuehrungTitel, onTap: () => zu('einfuehrung')),
+            Zeile(
+              t.nachTitel,
+              onTap: () => unawaited(context.push('/nachschlagen')),
+            ),
+            SchalterZeile(
+              t.testTippsTitel,
+              untertitel: t.testTippsText,
+              an: ref.watch(testTippsProvider),
+              onChanged: (an) =>
+                  ref.read(testTippsProvider.notifier).setzen(an: an),
+            ),
             Zeile(t.hinweisZeile, onTap: () => zu('hinweis')),
             Zeile(t.hilfeTitel, onTap: () => zu('hilfe')),
             Zeile(t.kontakt, onTap: () => zu('kontakt')),

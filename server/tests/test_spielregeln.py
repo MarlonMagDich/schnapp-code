@@ -1605,6 +1605,7 @@ def test_every_rule_has_a_test():
             "test_chat.py",
             "test_karten.py",
             "test_wertung.py",
+            "test_testspiel.py",
         )
     )
     geprueft = {

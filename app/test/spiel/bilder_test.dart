@@ -11,18 +11,22 @@ import 'package:schnapp/spiel/antworten_seite.dart';
 import 'package:schnapp/spiel/einladung_seite.dart';
 import 'package:schnapp/spiel/fragen_seite.dart';
 import 'package:schnapp/spiel/karten_seite.dart';
+import 'package:schnapp/spiel/nachschlagen.dart';
 import 'package:schnapp/spiel/neues_spiel_seite.dart';
 import 'package:schnapp/spiel/regeln.dart';
 import 'package:schnapp/spiel/regeln_seite.dart';
 import 'package:schnapp/spiel/spiel_regeln_seite.dart';
 import 'package:schnapp/spiel/spiel_seite.dart';
+import 'package:schnapp/spiel/testspiel_seite.dart';
 import 'package:schnapp/start/start_seite.dart';
+import 'package:schnapp/statistik/statistik_seite.dart';
 
 import '../gestaltung/hilfe.dart';
 import '../karte/hilfe.dart';
 import 'fragen_hilfe.dart';
 import 'hilfe.dart';
 import 'runde_hilfe.dart';
+import 'statistik_hilfe.dart';
 
 /// Comparison pictures: light, dark, and 200 % text on a narrow phone. Renew after a wanted change:
 /// flutter test --update-goldens test/spiel/bilder_test.dart
@@ -107,10 +111,35 @@ void main() {
   final seiten = <String, (Widget, double, Map<String, Object?>?)>{
     'start': (const StartSeite(), 1000, null),
     'neu': (const NeuesSpielSeite(), 1300, null),
+    'testspiel': (const TestspielSeite(), 900, null),
+    'test-verstecken': (
+      const SpielSeite(spiel),
+      1100,
+      runde(
+        versteckt: true,
+        phase: 'verstecken',
+        mitte: null,
+        spielzeit: 600,
+        laeuft: false,
+      ),
+    ),
+    'test-suchen': (const SpielSeite(spiel), 1000, runde(laeuft: false)),
+    'test-ende': (const SpielSeite(spiel), 1300, nachSpiel()),
+    'statistik': (const StatistikSeite(), 1000, null),
+    'statistik-leer': (const StatistikSeite(), 844, null),
+    'rueckblick': (const RueckblickSeite(spiel), 1300, null),
+    'rueckblick-runde': (const RueckblickSeite(spiel), 1500, null),
+    'nachschlagen': (const NachschlagenSeite(), 844, null),
+    'nachschlagen-suche': (const NachschlagenSeite(), 844, null),
     'regeln': (
       RegelnSeite(start: eigene, vorlagen: alle, fertig: 'Regeln übernehmen'),
       1500,
       null,
+    ),
+    'nachschlagen-spiel': (
+      const NachschlagenSeite(spiel: spiel),
+      1700,
+      volleLobby,
     ),
     'regeln-lesen': (const SpielRegelnSeite(spiel), 1500, wechsel),
     'einladung': (const EinladungSeite(code), 844, null),
@@ -395,6 +424,14 @@ void main() {
             ..kartendaten = kartendatenMitOrten
             ..flaechen = dunkleFlaechen;
         }
+        u
+          ..statistik = name.endsWith('leer') ? leereStatistik : volleStatistik
+          ..rueckblick = rueckblick();
+        if (name.startsWith('test-')) {
+          u.umgebung.merker
+            ..merken('testspiel', '$spiel 10')
+            ..merken('offenes_spiel', spiel);
+        }
         await tester.pumpWidget(
           ProviderScope(
             overrides: u.ersatz,
@@ -417,8 +454,15 @@ void main() {
           await echt(tester);
         }
         if (felder != null) {
-          u.begruesse(felder);
+          u.begruesse(felder, takt: name.startsWith('test-') ? 10 : 1);
           await echt(tester);
+        }
+        if (name == 'nachschlagen-suche') {
+          await tester.enterText(find.byType(TextField), 'selfie foto');
+          await echt(tester);
+        }
+        if (name == 'rueckblick-runde') {
+          await tippe(tester, 'Die schnellen Dachse');
         }
         if (name == 'karten-wahl') {
           await tippe(tester, 'Kartentausch');

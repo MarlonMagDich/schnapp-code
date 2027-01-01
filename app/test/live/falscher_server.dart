@@ -50,6 +50,7 @@ class FalscheLeitung implements Leitung {
     String strom = 's1',
     bool vonVorn = false,
     String zeit = '2027-06-01T10:00:00Z',
+    int takt = 1,
     Map<String, Object?> felder = const {'phase': 'suchen'},
   }) {
     sage({
@@ -58,6 +59,7 @@ class FalscheLeitung implements Leitung {
       'strom': strom,
       'von_vorn': vonVorn,
       'zeit': zeit,
+      'takt': takt,
     });
     sage({'art': 'sicht', 'voll': true, 'felder': felder});
   }

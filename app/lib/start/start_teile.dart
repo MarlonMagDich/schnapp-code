@@ -27,6 +27,13 @@ class StartSpiele extends ConsumerWidget {
           art: KnopfArt.neben,
           onPressed: () => context.go('/code'),
         ),
+        const SizedBox(height: Abstand.m),
+        Knopf(
+          t.testStarten,
+          art: KnopfArt.neben,
+          icon: Icons.smart_toy_outlined,
+          onPressed: () => context.go('/testspiel'),
+        ),
         if (spiele.value case final liste? when liste.isNotEmpty) ...[
           Abschnitt(t.startMeine),
           ZeilenGruppe(
@@ -38,6 +45,7 @@ class StartSpiele extends ConsumerWidget {
                     if (s.lobby) t.startInLobby else t.startLaeuft,
                     t.spielerAnzahl(s.spieler),
                   ].join(', '),
+                  vorne: s.test ? const Icon(Icons.smart_toy_outlined) : null,
                   onTap: () => context.go('/spiel/${s.id}'),
                 ),
             ],

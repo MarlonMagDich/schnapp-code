@@ -24,6 +24,7 @@ import 'package:schnapp/spiel/runde_ansicht.dart';
 import 'package:schnapp/spiel/spiel_dienst.dart';
 import 'package:schnapp/spiel/spiel_karte.dart';
 import 'package:schnapp/spiel/teams.dart';
+import 'package:schnapp/spiel/testspiel.dart';
 
 /// Somebody on the map: a player, or a team of which only the place from before the call is known.
 typedef _Stelle = ({
@@ -72,7 +73,7 @@ class _NotfallAnsichtState extends ConsumerState<NotfallAnsicht> {
 
   String _alter(Texte t, DateTime? zeit) {
     if (zeit == null) return t.sucherUnbekannt;
-    final her = DateTime.now().add(widget.stand.versatz).difference(zeit);
+    final her = widget.stand.jetzt().difference(zeit);
     return her < const Duration(minutes: 1)
         ? t.sucherJetzt
         : t.sucherVor(dauerInWorten(t, her));
@@ -137,6 +138,7 @@ class _NotfallAnsichtState extends ConsumerState<NotfallAnsicht> {
         : Grenzen.um([for (final s in stellen) ...kreis(s.ort, 150, ecken: 8)]);
     return KartenAnsicht(
       steuerung: _steuerung,
+      figur: ref.watch(testFigurProvider)?.ort,
       start: alle,
       ganz: alle,
       inhalt: KartenInhalt(
@@ -145,7 +147,9 @@ class _NotfallAnsichtState extends ConsumerState<NotfallAnsicht> {
           for (final s in stellen)
             // This phone already has the dot of the system
             if (s.zeichen case final zeichen?
-                when !selbst || s.id != widget.stand.konto)
+                when !selbst ||
+                    ref.watch(imTestspielProvider) ||
+                    s.id != widget.stand.konto)
               KartenMarke(
                 id: s.id,
                 team: zeichen,

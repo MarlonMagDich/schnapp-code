@@ -311,7 +311,7 @@ class Loescher:
                 spiele = [z[0] for z in await cursor.fetchall()]
             ablage = self._zentrale.ablage
             for spiel in spiele:
-                jetzt = ablage.uhr()
+                jetzt = await ablage.jetzt(spiel)
                 with suppress(Abgelehnt):  # over, or left before
                     await ablage.ausfuehren(
                         spiel, Aktion("verlassen", jetzt, jetzt, str(konto)), nur_mitglied=True

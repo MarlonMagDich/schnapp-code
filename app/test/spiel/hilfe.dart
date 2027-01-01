@@ -136,6 +136,8 @@ class SpielUmgebung {
     'k1': {'name': 'Mia', 'symbol': 'hase'},
     'k2': {'name': 'Ben', 'symbol': 'anker'},
   };
+  Map<String, Object?>? statistik;
+  Map<String, Object?>? rueckblick;
   List<Map<String, Object?>> meine = [];
   int mindestTeams = 2;
   bool mitEinladung = true;
@@ -205,6 +207,12 @@ class SpielUmgebung {
         return <String, Object?>{'spiele': meine};
       case 'POST /v1/spiele':
         return <String, Object?>{'spiel': spiel};
+      case 'GET /v1/statistik':
+        return statistik;
+      case 'GET /v1/spiele/$spiel/rueckblick':
+        return rueckblick;
+      case 'POST /v1/testspiel':
+        return <String, Object?>{'spiel': spiel, 'takt': 10};
       case 'GET /v1/spiele/$spiel':
         return <String, Object?>{
           'spiel': spiel,
@@ -305,8 +313,8 @@ class SpielUmgebung {
     await tippe(tester, 'Musterstadt');
   }
 
-  void begruesse(Map<String, Object?> felder) =>
-      spielserver.leitung.begruesse(felder: felder);
+  void begruesse(Map<String, Object?> felder, {int takt = 1}) =>
+      spielserver.leitung.begruesse(felder: felder, takt: takt);
 
   Future<void> aendere(WidgetTester tester, Map<String, Object?> felder) async {
     spielserver.leitung.sage({'art': 'sicht', 'voll': false, 'felder': felder});

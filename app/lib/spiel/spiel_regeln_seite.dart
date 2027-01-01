@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:schnapp/gestaltung/bausteine/flaeche.dart';
 import 'package:schnapp/gestaltung/bausteine/knopf.dart';
 import 'package:schnapp/gestaltung/bausteine/seite.dart';
 import 'package:schnapp/gestaltung/bausteine/zustand.dart';
@@ -82,6 +83,17 @@ class SpielRegelnSeite extends ConsumerWidget {
             ] else
               const SizedBox(height: Abstand.l),
             RegelListe(regeln, geaendert: herkunft?.$2 ?? const []),
+            const SizedBox(height: Abstand.m),
+            ZeilenGruppe(
+              zeilen: [
+                Zeile(
+                  t.nachTitel,
+                  vorne: const Icon(Icons.menu_book_outlined),
+                  untertitel: t.nachZeile,
+                  onTap: () => context.go('/spiel/$spiel/nachschlagen'),
+                ),
+              ],
+            ),
             Abschnitt(t.sicherTitel, key: const ValueKey('sicher')),
             const SicherheitsHinweise(),
           ],

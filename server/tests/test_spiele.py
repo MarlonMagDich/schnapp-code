@@ -112,7 +112,7 @@ async def test_nobody_sees_foreign_games(gruppe):
     assert (await gruppe.frage("mia", "GET", "/v1/spiele"))[1]["spiele"] == [
         {
             **{"spiel": spiel, "name": None, "modus": "klassisch", "stand": "lobby"},
-            **{"gebiet": "Konstanz", "gastgeber": True, "spieler": 1},
+            **{"gebiet": "Konstanz", "gastgeber": True, "spieler": 1, "test": False},
         }
     ]
     assert await gruppe.frage("ben", "GET", "/v1/spiele") == (200, {"spiele": []})

@@ -103,6 +103,11 @@ class KartenTafel extends StatelessWidget {
                 const SizedBox(height: Abstand.xs),
                 Text(
                   karte.text(t),
+                  // „Sehenswürdigkeit“ in one piece on very narrow phones
+                  textScaler: MediaQuery.sizeOf(context).width < 360
+                      ? MediaQuery.textScalerOf(context)
+                            .clamp(maxScaleFactor: 1.5)
+                      : null,
                   style: Schrift.text.copyWith(color: farben.aufTeam),
                 ),
               ],

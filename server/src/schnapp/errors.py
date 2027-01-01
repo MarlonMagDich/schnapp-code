@@ -32,6 +32,11 @@ TEXTS = {
         "Diese Einladung gilt nicht mehr, oder der Code stimmt nicht. Lass dir vom Host eine neue schicken.",
     ),
     "zu_viele_spiele": (409, "Du hast schon fünf offene Spiele. Beende oder verlasse zuerst eins davon."),
+    "zu_viele_testspiele": (
+        503,
+        "Gerade laufen sehr viele Testspiele. Versuch es in ein paar Minuten noch einmal.",
+    ),
+    "nicht_im_testspiel": (409, "Das geht im Testspiel nicht."),
     "hinweis_veraltet": (409, "Der Hinweis wurde geändert. Bitte lies die neue Fassung."),
     "spiel_laeuft_noch": (409, "Das Spiel läuft noch. Danach kannst du deine Wege löschen."),
     "eingabe_ungueltig": (422, "Die Eingabe ist unvollständig oder ungültig."),
