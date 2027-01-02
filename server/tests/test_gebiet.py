@@ -109,6 +109,13 @@ async def test_excluded_areas():
     assert len(ohne["form"]["coordinates"][0]) == 2  # outline and one hole
     assert ohne["flaeche_m2"] == pytest.approx(ganz["flaeche_m2"] * (1 - 0.04 - 0.04), rel=0.002)
     g = gebiet.Spielgebiet(ohne)
+    # Seekers may be dropped where nobody may hide, in a hole as well as at the edge (S-167)
+    assert ganz["ausgenommen"] is None
+    for wo in (ort(9.03, 47.03), ort(9.015, 47.015), ort(9.045, 47.045)):
+        assert g.absetzen_erlaubt(wo)
+    assert not g.absetzen_erlaubt(ort(9.055, 47.055))  # excluded, but never part of the area
+    frueher = gebiet.Spielgebiet({k: w for k, w in ohne.items() if k != "ausgenommen"})
+    assert frueher.absetzen_erlaubt(ort(9.03, 47.03)) and not frueher.absetzen_erlaubt(ort(9.015, 47.015))
     assert g.enthaelt(ort(9.03, 47.03))
     assert not g.enthaelt(ort(9.015, 47.015))
     assert not g.enthaelt(ort(9.045, 47.045))

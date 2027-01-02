@@ -167,7 +167,9 @@ EREIGNISSE: dict[str, Regel] = {
     "regeln_geaendert": _alle_sehen(**_SPIELER, regeln=None, version=_ZAHL, geaendert=Feld("List<String>")),
     "spiel_gestartet": _alle_sehen(**_SPIELER, reihenfolge=Feld("List<String>")),
     "naechstes_team": _alle_sehen(**_TEAM),
-    "runde_begonnen": _alle_sehen(**_BEIDE, nr=_ZAHL, regeln_version=_ZAHL),
+    "runde_begonnen": _alle_sehen(**_BEIDE, nr=_ZAHL, regeln_version=_ZAHL, anfahrt=Feld("bool")),
+    "absetzen_zurueckgenommen": _alle_sehen(**_BEIDE),
+    "abgesetzt": _alle_sehen(**_BEIDE),  # the place is the start point in the view
     # Places are only in the view, never in a message that is stored and delivered again
     "standort": Regel(None, dict.fromkeys(("team", "spieler", "akku", "lage", "tempo", "platz"))),
     # A flat battery or a silent phone is nobody else's concern
@@ -258,7 +260,7 @@ EREIGNISSE: dict[str, Regel] = {
         **_TEAM, ergebnis=Feld("Map<String, dynamic>", teil=ERGEBNIS), naechstes=_TEXT
     ),
     "spiel_beendet": _alle_sehen(grund=_TEXT),
-    "pause_begonnen": _alle_sehen(**_SPIELER),
+    "pause_begonnen": _alle_sehen(**_SPIELER, grund=_TEXT),  # only if it began by itself (S-169)
     "pause_beendet": _alle_sehen(**_SPIELER),
     "nachtruhe_begonnen": _alle_sehen(),
     "nachtruhe_beendet": _alle_sehen(),
@@ -471,6 +473,8 @@ RUNDE: dict[str, Wert] = {
     "nr": Wert("int", lambda b: b.z.runde.nr),
     "team": Wert("String", lambda b: b.z.runde.team),
     "startpunkt": Wert("Map<String, dynamic>?", lambda b: _ort(b.z.runde.startpunkt)),
+    "zuruecknehmen_bis": Wert("String?", lambda b: _zeit(b.z.runde.zuruecknehmen_bis()), _verborgen),
+    "fahrt_pause": Wert("bool", lambda b: b.z.runde.fahrt_pause),  # by itself (S-169)
     "versteck_ende_s": Wert("num", lambda b: _s(b.z.runde.versteck_ende)),
     "verlaengert": Wert("bool", lambda b: b.z.runde.verlaengert),
     "suche_ab_s": Wert("num?", lambda b: _s(b.z.runde.suche_ab)),
@@ -623,6 +627,10 @@ ZUSTAND: dict[str, str | None] = {
     "Runde.regeln_version": None,
     "Runde.beginn": None,
     "Runde.begonnen": None,
+    "Runde.abgesetzt_um": "runde.zuruecknehmen_bis",
+    "Runde.fahrt": None,
+    "Runde.fahrt_pause": "runde.fahrt_pause",
+    "Runde.fahrt_verlauf": None,
     "Runde.suche_seit": None,
     "Runde.umgezogen": None,
     "Runde.umzug_seit": "runde.umzug",
@@ -704,7 +712,10 @@ ZUSTAND: dict[str, str | None] = {
 
 def _kennung() -> str:
     """Changes with every change that could number the messages differently; phones then start anew."""
-    dateien = [Path(__file__), Path(zs.__file__), *sorted(Path(modi.__file__).parent.glob("*.py"))]
+    zustand = Path(zs.__file__)
+    dateien = [Path(__file__), zustand, zustand.with_name("bausteine.py")]
+    for ordner in ("ereignisse", "modi"):
+        dateien += sorted((zustand.parent / ordner).glob("*.py"))
     summe = hashlib.sha256()
     for datei in dateien:
         summe.update(datei.read_bytes())

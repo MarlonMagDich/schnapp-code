@@ -23,6 +23,8 @@ enum AktionArt {
   spielAbbrechen('spiel_abbrechen'),
   standort('standort'),
   ortungUebernehmen('ortung_uebernehmen'),
+  hierAbsetzen('hier_absetzen'),
+  absetzenZuruecknehmen('absetzen_zuruecknehmen'),
   hierVerstecken('hier_verstecken'),
   verkehrsmittel('verkehrsmittel'),
   versteckWechseln('versteck_wechseln'),
@@ -70,6 +72,8 @@ enum EreignisArt {
   spielGestartet('spiel_gestartet'),
   naechstesTeam('naechstes_team'),
   rundeBegonnen('runde_begonnen'),
+  absetzenZurueckgenommen('absetzen_zurueckgenommen'),
+  abgesetzt('abgesetzt'),
   ortungStill('ortung_still'),
   ortungshandyGewechselt('ortungshandy_gewechselt'),
   verkehrsmittel('verkehrsmittel'),
@@ -183,6 +187,8 @@ enum FehlerCode {
   nichtImTeam('nicht_im_team'),
   standortSprung('standort_sprung'),
   ortNichtErlaubt('ort_nicht_erlaubt'),
+  absetzenAusserhalb('absetzen_ausserhalb'),
+  absetzenFest('absetzen_fest'),
   ausserhalbZone('ausserhalb_zone'),
   frageOffen('frage_offen'),
   frageUnbekannt('frage_unbekannt'),
@@ -281,6 +287,8 @@ extension type const RundeSicht(Map<String, dynamic> _json) {
   int get nr => _json['nr'] as int;
   String get team => _json['team'] as String;
   Map<String, dynamic>? get startpunkt => (_json['startpunkt'] as Map?)?.cast<String, dynamic>();
+  String? get zuruecknehmenBis => _json['zuruecknehmen_bis'] as String?;
+  bool get fahrtPause => _json['fahrt_pause'] as bool;
   num get versteckEndeS => _json['versteck_ende_s'] as num;
   bool get verlaengert => _json['verlaengert'] as bool;
   num? get sucheAbS => _json['suche_ab_s'] as num?;

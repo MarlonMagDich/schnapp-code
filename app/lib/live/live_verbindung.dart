@@ -80,11 +80,11 @@ class LiveVerbindung {
     required this._token,
     required this._oeffnen,
     this._uhr = DateTime.now,
+    this._quittungFrist = const Duration(seconds: 20),
   });
 
   static const _tokenAlter = Duration(minutes: 45);
   static const _laengstePause = Duration(seconds: 30);
-  static const _quittungFrist = Duration(seconds: 20);
   static const _nachsicht = Duration(seconds: 3);
   static const _serverfehlerHoechstens = 5;
 
@@ -93,6 +93,7 @@ class LiveVerbindung {
   final TokenHolen _token;
   final LeitungOeffnen _oeffnen;
   final DateTime Function() _uhr;
+  final Duration _quittungFrist;
 
   final ValueNotifier<LiveStand> _stand = ValueNotifier(const LiveStand());
   ValueListenable<LiveStand> get stand => _stand;
@@ -103,6 +104,7 @@ class LiveVerbindung {
   final Map<String, Duration> _geschehen = {};
 
   Leitung? _leitung;
+  StreamIterator<String>? _empfang;
   Completer<void>? _pause;
   (String, Completer<Map<String, dynamic>>)? _unterwegs;
   Map<String, dynamic> _sicht = {};
@@ -192,9 +194,12 @@ class LiveVerbindung {
         _senden({'art': 'ping'});
       });
       erneuern = Timer.periodic(_tokenAlter, (_) => unawaited(_erneuern()));
-      await for (final text in leitung.empfang.timeout(stille)) {
+      final empfang = _empfang = StreamIterator(
+        leitung.empfang.timeout(stille),
+      );
+      while (await empfang.moveNext()) {
         if (_zu) break;
-        final n = jsonDecode(text) as Map<String, dynamic>;
+        final n = jsonDecode(empfang.current) as Map<String, dynamic>;
         if (n['art'] == 'sicht') drin = true;
         await _verarbeiten(n);
         if (_stand.value.netz == Netz.beendet) break;
@@ -207,16 +212,34 @@ class LiveVerbindung {
       erneuern?.cancel();
       _pingUm = null;
       final leitung = _leitung;
+      if (leitung != null) _trennen(leitung);
       _leitung = null;
+      _empfang = null;
       if (_unterwegs case (_, final offen) when !offen.isCompleted) {
         offen.completeError(const _Abgerissen());
       }
-      unawaited(leitung?.schliessen().catchError((_) {}));
     }
     return drin;
   }
 
-  void _senden(Map<String, dynamic> n) => _leitung?.senden(jsonEncode(n));
+  void _senden(Map<String, dynamic> n) {
+    final leitung = _leitung;
+    try {
+      leitung?.senden(jsonEncode(n));
+    } on Object {
+      // Closed meanwhile, and the end has not been reported yet
+      if (leitung != null) _trennen(leitung);
+    }
+  }
+
+  /// Ends the reading at once, so that [starten] connects again. Nothing waits for the line itself:
+  /// a dead one may take for ever to close and never report its end.
+  void _trennen(Leitung leitung) {
+    if (identical(leitung, _leitung)) {
+      unawaited(_empfang?.cancel().catchError((_) {}));
+    }
+    unawaited(leitung.schliessen().catchError((_) {}));
+  }
 
   Future<void> _erneuern() async {
     try {
@@ -351,6 +374,14 @@ class LiveVerbindung {
   /// Clears a refused action after the person has read why.
   Future<void> gelesen(String id) => _speicher.erledigt(id);
 
+  /// Takes an action back that is still waiting for network; false: it is on its way already.
+  Future<bool> zurueckziehen(String id) async {
+    if (_unterwegs?.$1 == id) return false;
+    await _speicher.erledigt(id);
+    _geschehen.remove(id);
+    return true;
+  }
+
   Stream<List<Nachricht>> get chat => _speicher.chatVerlauf(spiel);
 
   /// The person has the messages of this chat in front of them; null: common chat.
@@ -362,6 +393,7 @@ class LiveVerbindung {
   Future<void> _pumpen() async {
     if (_pumpt) return;
     _pumpt = true;
+    var stumm = false;
     try {
       while (!_zu && _stand.value.netz == Netz.verbunden && _leitung != null) {
         final a = await _speicher.naechste(spiel);
@@ -371,13 +403,16 @@ class LiveVerbindung {
     } on _Abgerissen {
       // Stays in the outbox; the same id counts only once
     } on TimeoutException {
-      await _leitung?.schliessen();
+      // This line is dead; the next one starts again
+      stumm = true;
+      if (_leitung case final leitung?) _trennen(leitung);
     } finally {
       _unterwegs = null;
       _pumpt = false;
     }
     // Added or connected again while this run was ending
-    if (!_zu &&
+    if (!stumm &&
+        !_zu &&
         _stand.value.netz == Netz.verbunden &&
         _leitung != null &&
         await _speicher.naechste(spiel) != null) {

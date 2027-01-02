@@ -10,8 +10,8 @@ import random
 from datetime import timedelta
 
 import pytest
+from regelhilfe import Gebiet, abgelehnt, minuten, regel
 from spielhilfe import HIER, START, Partie
-from test_spielregeln import Gebiet, abgelehnt, minuten, regel
 
 from schnapp.live.sichtbar import sicht
 from schnapp.spiel import zustand as zs

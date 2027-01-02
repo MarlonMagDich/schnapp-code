@@ -77,6 +77,8 @@ class Testspiele:
     def __init__(self, ablage: Ablage, fotos: Fotos, flaechen: Flaechen, reichweiten: Runden):
         self._ablage, self._fotos = ablage, fotos
         self._flaechen, self._reichweiten = flaechen, reichweiten
+        # Counting the open games and setting up the next one belong together (one process serves all)
+        self._beim_anlegen = asyncio.Lock()
         self._koepfe: dict[tuple[UUID, str], Mitspieler] = {}
         # Per player: the answers it was worked out for, and what they rule out
         self._ausgeschlossen: dict[tuple[UUID, str], tuple[Any, tuple[Any, list]]] = {}
@@ -85,6 +87,10 @@ class Testspiele:
 
     async def anlegen(self, konto: UUID, rolle: Rolle, area: dict, zeitzone: str, ort: dict) -> UUID:
         """A game with everybody in it that has just begun. The one before of the same person ends."""
+        async with self._beim_anlegen:
+            return await self._anlegen(konto, rolle, area, zeitzone, ort)
+
+    async def _anlegen(self, konto: UUID, rolle: Rolle, area: dict, zeitzone: str, ort: dict) -> UUID:
         ablage = self._ablage
         async with ablage.pool.connection() as conn:
             cursor = await conn.execute(

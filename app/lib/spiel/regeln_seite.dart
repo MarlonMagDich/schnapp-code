@@ -164,6 +164,28 @@ class _RegelnSeiteState extends State<RegelnSeite> {
             ],
           ),
         ),
+        Abschnitt(regelName(t, 'rundenstart')),
+        RadioGroup<String>(
+          groupValue: _regeln.mitAnfahrt ? 'absetzen' : 'sofort',
+          onChanged: (v) => _setzen('rundenstart', v),
+          child: ZeilenGruppe(
+            zeilen: [
+              for (final (wert, hilfe) in [
+                ('sofort', t.rundenstartSofortHilfe),
+                ('absetzen', t.rundenstartAbsetzenHilfe),
+              ])
+                RadioListTile(
+                  value: wert,
+                  title: Text(t.regelWahl(wert)),
+                  subtitle: Text(hilfe),
+                ),
+            ],
+          ),
+        ),
+        if (_regeln.mitAnfahrt && _regeln['dauer_tage'] != null) ...[
+          const SizedBox(height: Abstand.s),
+          Text(t.rundenstartTage),
+        ],
         Abschnitt(t.regelnAblauf),
         ZeilenGruppe(
           zeilen: [

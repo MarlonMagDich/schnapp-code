@@ -246,7 +246,8 @@ async def test_removed_left_and_deleted_people(settings, firebase, database):  #
         assert set(mia.sicht["spieler"]) == set(g.konten.values())
         # Left on their own: the same link still works
         with pytest.raises(AssertionError, match="nicht_dabei"):  # the connection ends with it
-            await ben.tue("verlassen")
+            await ben.tue("verlassen")  # the receipt may come before the end
+            await ben.bis(lambda: False)
         assert g.spieler(spiel) == {g.konten["mia"], g.konten["eva"]}
         assert await g.annehmen("ben", code) == (200, spiel)
         # Removed: the link no longer lets anybody in, until the host makes a new one

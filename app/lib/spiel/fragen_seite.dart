@@ -31,7 +31,7 @@ import 'package:schnapp/spiel/chat.dart';
 import 'package:schnapp/spiel/flaechen.dart';
 import 'package:schnapp/spiel/fragen.dart';
 import 'package:schnapp/spiel/ort_aktion.dart';
-import 'package:schnapp/spiel/runde_ansicht.dart' show ortAus;
+import 'package:schnapp/spiel/runde_teile.dart' show ortAus;
 import 'package:schnapp/spiel/spiel_karte.dart';
 import 'package:schnapp/spiel/teams.dart';
 import 'package:schnapp/spiel/testspiel.dart';
@@ -99,6 +99,13 @@ class _FragenSeiteState extends ConsumerState<FragenSeite> {
     final neu = _neuerStempel();
     if (neu == _stempel) return;
     _stempel = neu;
+    if (_live.stand.value.sicht?.phase == 'ende') {
+      // Nothing left to ask: on to the award ceremony, not while the connection still tells its listeners
+      scheduleMicrotask(() {
+        if (mounted) GoRouter.maybeOf(context)?.go('/spiel/${widget.spiel}');
+      });
+      return;
+    }
     ref.invalidate(katalogProvider(widget.spiel));
   }
 

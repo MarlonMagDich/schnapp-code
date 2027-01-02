@@ -82,7 +82,9 @@ async def bauen(eingabe: PerOrt | PerUmkreis | PerZeichnung, suche: Ortssuche) -
             form = flaeche.aus_umkreis(*eingabe.mitte, eingabe.radius_m)
         else:
             form = flaeche.aus_punkten(eingabe.punkte)
-        form = flaeche.ohne(form, [flaeche.aus_punkten(b) for b in eingabe.ohne])
+        bereiche = [flaeche.aus_punkten(b) for b in eingabe.ohne]
+        ausgenommen = flaeche.gemeinsam(form, bereiche)
+        form = flaeche.ohne(form, bereiche)
     except flaeche.Unmoeglich as grund:
         raise ApiError(grund.code) from None
     groesse = flaeche.groesse_m2(form)
@@ -95,6 +97,8 @@ async def bauen(eingabe: PerOrt | PerUmkreis | PerZeichnung, suche: Ortssuche) -
         "art": eingabe.art,
         "name": eingabe.name,
         "form": flaeche.als_geojson(form),
+        # Nobody hides there, but seekers may be dropped there (S-167)
+        "ausgenommen": None if ausgenommen.is_empty else flaeche.als_geojson(ausgenommen),
         "grenzen": [round(g, 6) for g in flaeche.grenzen(form)],
         "flaeche_m2": round(groesse),
         "groesse": stufe,
@@ -123,6 +127,8 @@ class Spielgebiet:
     ):
         self.form: MultiPolygon = flaeche.aus_eigenem(area["form"])
         shapely.prepare(self.form)
+        ausgenommen = area.get("ausgenommen")  # missing in games from before the ride
+        self._ausgenommen = ausgenommen and flaeche.aus_eigenem(ausgenommen)
         self.flaeche_m2 = float(area["flaeche_m2"])
         self._halte, self._unerreichbar = halte, unerreichbar
         self._orte: dict[str, Orte] | None = None
@@ -143,6 +149,12 @@ class Spielgebiet:
             entfernung_m(ort, {"lon": h["ort"][0], "lat": h["ort"][1]}) <= HALT_NAHE_M
             for h in self._passende(regeln)
         )
+
+    def absetzen_erlaubt(self, ort: Ort) -> bool:
+        if self.enthaelt(ort):
+            return True
+        weg = self._ausgenommen
+        return bool(weg and weg.intersects(flaeche.punkt(ort["lon"], ort["lat"], weg)))
 
     def mitte_fehlt(self, regeln: Regeln) -> str | None:
         if regeln.mitte == "ueberall":

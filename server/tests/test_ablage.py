@@ -6,6 +6,7 @@ import psycopg
 import pytest
 from psycopg_pool import AsyncConnectionPool
 from spielhilfe import DORT, HIER, START, fragedaten, regeln
+from spielhilfe import regeln as runde_regeln
 
 from schnapp.ablage import TREPPEN_PRIVAT_SEIT, Ablage, takten, verlauf
 from schnapp.errors import ApiError
@@ -104,6 +105,18 @@ async def test_stored_game(runde):
     await runde.tue("fund_bestaetigen", runde.a, von=runde.teams[runde.b])
     phase, sekunden = await runde.zeile("SELECT phase, (result->>'versteckt_s')::float FROM rounds")
     assert (phase, sekunden) == ("ende", 600)
+
+
+async def test_ride_counts_as_running(runde):
+    """Lists and the limit of open games must not take it for a pause."""
+    neu = runde_regeln(rundenstart="absetzen").als_json()
+    await runde.tue("regeln_aendern", runde.a, regeln=neu)
+    await runde.tue("spiel_starten", runde.a, reihenfolge=list(runde.teams.values()))
+    assert await runde.zeile("SELECT status FROM games") == ("laeuft",)
+    assert await runde.zeile("SELECT number, phase FROM rounds") == (1, "anfahrt")
+    await runde.tue("pausieren", runde.a)
+    assert await runde.zeile("SELECT status FROM games") == ("pausiert",)
+    assert await runde.zustand() == runde.ablage._spiele[runde.id].z
 
 
 async def test_restart_keeps_due_times(runde):

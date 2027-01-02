@@ -4,8 +4,8 @@ import json
 import os
 from pathlib import Path
 
+from regelhilfe import abgelehnt, ergebnis, regel
 from spielhilfe import Partie
-from test_spielregeln import abgelehnt, ergebnis, regel
 
 from schnapp.live.sichtbar import sicht
 from schnapp.spiel import wertung

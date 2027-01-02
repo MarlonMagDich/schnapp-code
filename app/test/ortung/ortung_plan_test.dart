@@ -21,6 +21,9 @@ int abstand(
 
 void main() {
   test('interval by phase, movement and battery', () {
+    // Riding along: rare for everybody, whatever the battery says (D-46)
+    expect(abstand('anfahrt', versteckt: true), 180);
+    expect(abstand('anfahrt', still: true, akku: 10), 180);
     expect(abstand('verstecken', versteckt: true), 15);
     expect(abstand('verstecken'), 60);
     expect(abstand('suchen'), 15);
@@ -52,6 +55,7 @@ void main() {
         ortungsTakt(OrtungsLage(phase: phase)).profil;
     expect(profil('suchen'), OrtungsProfil.normal);
     expect(profil('verstecken'), OrtungsProfil.sparsam);
+    expect(profil('anfahrt'), OrtungsProfil.sparsam);
   });
 
   test('zone: inside, at the edge, outside, too inaccurate', () {

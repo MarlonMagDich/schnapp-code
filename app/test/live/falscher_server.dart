@@ -26,18 +26,31 @@ class FalscheLeitung implements Leitung {
   final List<Map<String, dynamic>> bekommen = [];
   bool quittiert = false;
 
+  /// False: a dead line, on which closing never ends.
+  bool schliesst = true;
+
+  /// Closed already, as a socket of which nobody has heard the end yet.
+  bool zu = false;
+
   @override
   Stream<String> get empfang => _zumHandy.stream;
 
   @override
   void senden(String text) {
+    if (zu) throw StateError('StreamSink is closed');
     final n = jsonDecode(text) as Map<String, dynamic>;
     bekommen.add(n);
     if (quittiert && n['art'] == 'aktion') quittiere(n['id'] as String);
   }
 
   @override
-  Future<void> schliessen() async {
+  Future<void> schliessen() {
+    if (!schliesst) return Completer<void>().future;
+    abreissen();
+    return Future.value();
+  }
+
+  void abreissen() {
     if (!_zumHandy.isClosed) unawaited(_zumHandy.close());
   }
 

@@ -295,7 +295,7 @@ class Ablage:
         elif z.phase == zs.ENDE:
             status = "beendet" if z.ende_grund in _ENDE_REGULAER else "abgebrochen"
         else:
-            status = "pausiert" if z.stopps else "laeuft"
+            status = "pausiert" if z.stopps - {zs.ANFAHRT} else "laeuft"
         faellig = spiel.faellig()
         await conn.execute(
             "UPDATE games SET status = %s, host_id = %s, rules = %s, rules_version = %s, last_seq = %s,"

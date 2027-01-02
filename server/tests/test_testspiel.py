@@ -1,5 +1,6 @@
 """Test games: a whole game in which simulated players play both sides, on a clock the test turns itself."""
 
+import asyncio
 import random
 from collections import Counter
 from datetime import UTC, datetime, timedelta
@@ -7,9 +8,9 @@ from itertools import pairwise
 from uuid import UUID
 
 import pytest
+from regelhilfe import regel
 from test_api import client, firebase, settings  # noqa: F401  (fixtures)
 from test_spiele import KREIS, gruppe, leute  # noqa: F401
-from test_spielregeln import regel
 
 from schnapp import hinweis
 from schnapp.geo.kugel import entfernung_m
@@ -45,6 +46,15 @@ def zeit(app, monkeypatch):
         return None
 
     monkeypatch.setattr(app.testspiele, "runde", nichts)
+    # A game shuffles the cards and replaces questions by chance of the system: without this a seeded
+    # game still differs from run to run. Only the games get the seed, `random` itself stays as it is
+    anlegen = Spiel.__init__
+
+    def wiederholbar(self, *args, **kwargs):
+        anlegen(self, *args, **kwargs)
+        self.zufall = random.Random(1)
+
+    monkeypatch.setattr(Spiel, "__init__", wiederholbar)
     uhr = Zeit()
     app.ablage.uhr = uhr
     return uhr
@@ -64,7 +74,9 @@ def ereignisse(gruppe, spiel):  # noqa: F811
 async def spielen(app, gruppe, zeit, spiel, samen, sekunden=1500, nebenbei=None):  # noqa: F811
     """Everybody is simulated here, the person too, who also starts the rounds."""
     ich = gruppe.konten["mia"]
-    simulierte = [str(z[0]) for z in gruppe.sql("SELECT id FROM accounts WHERE simulated ORDER BY id")]
+    simulierte = [
+        str(z[0]) for z in gruppe.sql("SELECT id FROM accounts WHERE simulated ORDER BY display_name")
+    ]
     t = app.testspiele
     for i, konto in enumerate([ich, *simulierte]):
         t._koepfe[spiel, konto] = Mitspieler(konto, random.Random(samen + i))
@@ -227,6 +239,36 @@ async def test_limit_of_the_server(app, gruppe, zeit, monkeypatch):  # noqa: F81
     await beginnen(gruppe, "sucher")  # the own one gives way
     status, antwort = await gruppe.frage("ben", "POST", "/v1/testspiel", {"rolle": "sucher"})
     assert (status, antwort["fehler"]) == (503, "zu_viele_testspiele")
+
+
+@regel("S-162")
+async def test_starts_at_the_same_time(app, gruppe, zeit, monkeypatch):  # noqa: F811
+    """Neither two open games of one person nor more on the server than allowed."""
+    monkeypatch.setattr(betrieb, "GLEICHZEITIG", 1)
+
+    def start(wer):
+        return gruppe.frage(wer, "POST", "/v1/testspiel", {"rolle": "sucher"})
+
+    offen = "SELECT count(*) FROM games WHERE test_since IS NOT NULL AND status = 'laeuft'"
+    assert [status for status, _ in await asyncio.gather(start("mia"), start("mia"))] == [200, 200]
+    assert gruppe.sql(offen) == [(1,)]
+    gruppe.sql("UPDATE games SET status = 'abgebrochen' RETURNING 1")
+    antworten = await asyncio.gather(start("mia"), start("ben"))
+    assert sorted(status for status, _ in antworten) == [200, 503]
+    assert gruppe.sql(offen) == [(1,)]
+
+
+@regel("S-163")
+async def test_ended_before_a_round_counted(app, gruppe, zeit):  # noqa: F811
+    """Still listed, as the way to its look back, but in none of the figures."""
+    spiel = await beginnen(gruppe, "sucher")
+    await app.testspiele._beenden(UUID(spiel), gruppe.konten["mia"])
+    gruppe.sql("UPDATE games SET test_since = NULL, time_factor = 1 WHERE id = %s RETURNING id", spiel)
+    _, s = await gruppe.frage("mia", "GET", "/v1/statistik")
+    [letztes] = s.pop("letzte")
+    assert (letztes["spiel"], letztes["teams"], letztes["platz"]) == (spiel, 2, None)
+    assert s == {"spiele": 0, "gewonnen": 0, "gefunden": 0, "laengste": None, "beste": []}
+    assert (await gruppe.frage("mia", "GET", f"/v1/spiele/{spiel}/rueckblick"))[0] == 200
 
 
 @regel("S-160")

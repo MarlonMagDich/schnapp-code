@@ -209,6 +209,12 @@ def ohne(form: MultiPolygon, bereiche: Iterable[BaseGeometry]) -> MultiPolygon:
     return nur_flaechen(shapely.difference(form, shapely.unary_union(weg))) if weg else form
 
 
+def gemeinsam(form: MultiPolygon, bereiche: Iterable[BaseGeometry]) -> MultiPolygon:
+    """What `ohne` takes away."""
+    weg = [nahe(b, form.centroid.x) for b in bereiche]
+    return nur_flaechen(shapely.intersection(form, shapely.unary_union(weg))) if weg else MultiPolygon()
+
+
 def als_geojson(form: MultiPolygon) -> dict[str, Any]:
     """Longitudes may pass 180 where the area crosses the date line; the map understands that."""
     grad = shapely.transform(form, in_grad)

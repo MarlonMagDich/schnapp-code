@@ -197,3 +197,31 @@ Map<String, Object?> nachSpiel() {
     ],
   };
 }
+
+/// Everybody rides along; `t1` or `t2` hides afterwards. Locations come as `orte`, only for the hiders.
+Map<String, Object?> anfahrt({
+  bool versteckt = false,
+  List<String> stopps = const ['anfahrt'],
+  Map<String, Object?> mehr = const {},
+}) {
+  final felder = runde(
+    versteckt: versteckt,
+    phase: 'anfahrt',
+    mitte: null,
+    spielzeit: 0,
+    laeuft: false,
+  );
+  return {
+    ...felder,
+    'regeln': {...regeln(), 'zonenradius_m': 400, 'rundenstart': 'absetzen'},
+    'stopps': stopps,
+    'runde': {
+      ...felder['runde']! as Map<String, Object?>,
+      'startpunkt': null,
+      'suche_ab_s': null,
+      'fahrt_pause': false,
+      if (versteckt) 'zuruecknehmen_bis': null,
+      ...mehr,
+    },
+  };
+}

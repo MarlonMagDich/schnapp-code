@@ -119,13 +119,25 @@ void main() {
   });
 
   test('30 answers: the map in words is quick', () {
-    var beste = const Duration(days: 1);
-    for (var i = 0; i < 5; i++) {
+    const grenze = Duration(milliseconds: 60);
+    Duration messen() {
       final uhr = Stopwatch()..start();
       KarteInWorten(gebiet: form, flaechen: flaechen, hier: hier);
-      if (uhr.elapsed < beste) beste = uhr.elapsed;
+      return uhr.elapsed;
     }
-    debugPrint('Map in words: ${beste.inMicroseconds / 1000} ms');
-    expect(beste, lessThan(const Duration(milliseconds: 60)));
+
+    for (var i = 0; i < 5; i++) {
+      messen(); // warm-up
+    }
+    // A busy machine slows many tries down, slower code all of them: the fastest quarter has to be
+    // within the limit, so that no single outlier decides
+    final zeiten = [for (var i = 0; i < 40; i++) messen()]..sort();
+    final viertel = zeiten[9];
+    debugPrint(
+      'Map in words: best ${zeiten.first.inMicroseconds / 1000} ms, '
+      'quarter ${viertel.inMicroseconds / 1000} ms, '
+      'median ${zeiten[20].inMicroseconds / 1000} ms',
+    );
+    expect(viertel, lessThan(grenze));
   });
 }

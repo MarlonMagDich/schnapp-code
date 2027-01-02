@@ -18,16 +18,18 @@ void main() {
   late List<bool> geholt;
   var jetzt = DateTime.utc(2027, 6, 1, 12);
 
-  LiveVerbindung neu() => LiveVerbindung(
-    spiel: 'g1',
-    speicher: speicher,
-    token: ({erneuern = false}) async {
-      geholt.add(erneuern);
-      return 't';
-    },
-    oeffnen: server.oeffnen,
-    uhr: () => jetzt,
-  );
+  LiveVerbindung neu({Duration frist = const Duration(seconds: 20)}) =>
+      LiveVerbindung(
+        quittungFrist: frist,
+        spiel: 'g1',
+        speicher: speicher,
+        token: ({erneuern = false}) async {
+          geholt.add(erneuern);
+          return 't';
+        },
+        oeffnen: server.oeffnen,
+        uhr: () => jetzt,
+      );
 
   /// Waits in real time until [bedingung] holds.
   Future<void> bis(FutureOr<bool> Function() bedingung) async {
@@ -303,6 +305,39 @@ void main() {
     expect((await wartend()).single.was, 'fund_melden');
     expect(await speicher.chatStaende('g1'), isEmpty);
   });
+
+  test(
+    'dead line: no receipt, never closed; delivered over the next',
+    () async {
+      live = neu(frist: const Duration(milliseconds: 100));
+      unawaited(live.starten());
+      final l = await verbunden();
+      l.schliesst = false;
+      await live.tun(AktionArt.fundBestaetigen);
+      await bis(() => l.aktionen.length == 1);
+      // Nothing ends the old line here: the app has to give it up by itself
+      final neue = await verbunden();
+      await bis(() => neue.aktionen.length == 1);
+      expect(neue.aktionen.single['id'], l.aktionen.first['id']);
+      neue.quittiere(neue.aktionen.single['id'] as String);
+      await bis(() async => (await wartend()).isEmpty);
+      expect(l.aktionen, hasLength(1));
+    },
+  );
+
+  test(
+    'line closed while sending: no error, delivered over the next',
+    () async {
+      live = neu(frist: const Duration(milliseconds: 100));
+      unawaited(live.starten());
+      final l = await verbunden();
+      l.zu = true;
+      await live.tun(AktionArt.fundBestaetigen);
+      final neue = await verbunden();
+      await bis(() => neue.aktionen.length == 1);
+      expect(l.aktionen, isEmpty);
+    },
+  );
 
   test('clock of the phone set back in between', () async {
     server.erreichbar = false;

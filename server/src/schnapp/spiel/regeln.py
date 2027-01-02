@@ -49,6 +49,7 @@ class Regeln(_Werte):
     handkarten: Annotated[int, Field(strict=True, ge=1, le=12)] = 6
     nachtruhe: Nachtruhe | None = None
     endphase_fuer_sucher: bool = True
+    rundenstart: Literal["sofort", "absetzen"] = "sofort"  # games from before it have no value (S-165)
 
     @model_validator(mode="after")
     def _dauer(self) -> Self:

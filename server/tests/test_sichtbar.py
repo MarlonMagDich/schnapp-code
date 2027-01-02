@@ -204,7 +204,11 @@ def test_no_place_of_the_hiders_reaches_a_seeker():
         for e in verlauf:
             strom.anwenden(e)
             z = strom.z
-            if e.ort and e.art in ("runde_begonnen", "umzug_begonnen"):
+            if e.ort and e.art == "abgesetzt":  # the only place of the hiders that seekers get
+                abgesetzt = e.ort["lat"]
+            elif e.art == "absetzen_zurueckgenommen":  # from then on it is a secret again
+                geheim[abgesetzt] = e.team
+            elif e.ort and e.art in ("runde_begonnen", "umzug_begonnen"):
                 startpunkte.add(e.ort["lat"])
             elif e.ort and e.team:
                 geheim[e.ort["lat"]] = e.team

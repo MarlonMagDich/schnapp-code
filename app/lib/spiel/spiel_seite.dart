@@ -175,15 +175,7 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
     });
     String? fehler;
     try {
-      final ort = await ref.read(ortungsGeraetProvider).standort();
-      await _live.tun(
-        AktionArt.spielStarten,
-        ort: {
-          'lat': ort.latitude,
-          'lon': ort.longitude,
-          'genauigkeit_m': ort.accuracy.clamp(0, 100000),
-        },
-      );
+      await _live.tun(AktionArt.spielStarten, ort: await _startpunkt(sicht));
     } on Object catch (e) {
       debugPrint('Start point: ${e.runtimeType}');
       fehler = t.startOhneOrt;
@@ -194,6 +186,17 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
         _fehler = fehler;
       });
     }
+  }
+
+  /// Where this phone is; null with a ride, which finds the start point on the way (S-167).
+  Future<Map<String, double>?> _startpunkt(SpielSicht sicht) async {
+    if (Regeln(sicht.regeln).mitAnfahrt) return null;
+    final ort = await ref.read(ortungsGeraetProvider).standort();
+    return {
+      'lat': ort.latitude,
+      'lon': ort.longitude,
+      'genauigkeit_m': ort.accuracy.clamp(0, 100000),
+    };
   }
 
   Future<void> _verlassen({required bool letzter}) async {
@@ -407,7 +410,7 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
             laedt: _startet,
             onPressed: sicht.stopps.isNotEmpty
                 ? null
-                : () => unawaited(_rundeStarten()),
+                : () => unawaited(_rundeStarten(sicht)),
           ),
         if (lobby && ich != null) ...[
           if (host)
@@ -448,6 +451,7 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
     final letzte = ergebnisseAus(sicht).lastOrNull;
     final dran = beteiligt(sicht, sicht.naechstesTeam);
     final wir = ich?.team != null && ich?.team == dran.id;
+    final fahrt = Regeln(sicht.regeln).mitAnfahrt;
     return [
       if (letzte != null) ...[
         RundenBericht(sicht: sicht, runde: letzte),
@@ -467,21 +471,19 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
           children: [
             TeamName(dran.zeichen, dran.name, groesse: 44),
             const SizedBox(height: Abstand.m),
-            Text(
-              wir
-                  ? t.naechsteIhr
-                  : host
-                  ? t.naechsteHost
-                  : t.naechsteWarten,
-            ),
+            Text(switch ((wir, host)) {
+              (true, _) => fahrt ? t.naechsteIhrFahrt : t.naechsteIhr,
+              (_, true) => fahrt ? t.naechsteHostFahrt : t.naechsteHost,
+              _ => fahrt ? t.naechsteWartenFahrt : t.naechsteWarten,
+            }),
           ],
         ),
       ),
     ];
   }
 
-  /// The host or a member of the next hiding team starts where everybody meets (S-04).
-  Future<void> _rundeStarten() async {
+  /// The host or a member of the next hiding team starts where everybody meets, or the ride (S-04).
+  Future<void> _rundeStarten(SpielSicht sicht) async {
     final t = Texte.of(context);
     setState(() {
       _startet = true;
@@ -489,17 +491,10 @@ class _SpielSeiteState extends ConsumerState<SpielSeite> {
     });
     String? fehler;
     try {
-      final ort = await ref.read(ortungsGeraetProvider).standort();
+      final ort = await _startpunkt(sicht);
       // Somebody else may have started meanwhile
       if (_live.stand.value.sicht?.phase == 'wechsel') {
-        await _live.tun(
-          AktionArt.rundeStarten,
-          ort: {
-            'lat': ort.latitude,
-            'lon': ort.longitude,
-            'genauigkeit_m': ort.accuracy.clamp(0, 100000),
-          },
-        );
+        await _live.tun(AktionArt.rundeStarten, ort: ort);
       }
     } on Object catch (e) {
       debugPrint('Start point: ${e.runtimeType}');

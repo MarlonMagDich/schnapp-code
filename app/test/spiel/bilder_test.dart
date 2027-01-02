@@ -123,6 +123,29 @@ void main() {
         laeuft: false,
       ),
     ),
+    'anfahrt-verstecker': (
+      const SpielSeite(spiel),
+      1100,
+      {...anfahrt(versteckt: true), 'orte': sucherOrte},
+    ),
+    'anfahrt-frage': (
+      const SpielSeite(spiel),
+      900,
+      {...anfahrt(versteckt: true), 'orte': sucherOrte},
+    ),
+    'anfahrt-sucher': (const SpielSeite(spiel), 1100, anfahrt()),
+    'anfahrt-zurueck': (
+      const SpielSeite(spiel),
+      1100,
+      runde(
+        versteckt: true,
+        phase: 'verstecken',
+        mitte: null,
+        spielzeit: 0,
+        laeuft: false,
+        mehr: {'zuruecknehmen_bis': '2027-06-01T10:01:30Z'},
+      ),
+    ),
     'test-suchen': (const SpielSeite(spiel), 1000, runde(laeuft: false)),
     'test-ende': (const SpielSeite(spiel), 1300, nachSpiel()),
     'statistik': (const StatistikSeite(), 1000, null),
@@ -457,6 +480,7 @@ void main() {
           u.begruesse(felder, takt: name.startsWith('test-') ? 10 : 1);
           await echt(tester);
         }
+        if (name == 'anfahrt-frage') await tippe(tester, 'Hier absetzen');
         if (name == 'nachschlagen-suche') {
           await tester.enterText(find.byType(TextField), 'selfie foto');
           await echt(tester);
@@ -465,7 +489,10 @@ void main() {
           await tippe(tester, 'Die schnellen Dachse');
         }
         if (name == 'karten-wahl') {
-          await tippe(tester, 'Kartentausch');
+          await tippe(
+            tester,
+            art == 'gross' ? 'Karten-tausch' : 'Kartentausch',
+          );
         }
         if (name == 'fragen-reichweite' || name == 'fragen-fahrplan') {
           await tippe(tester, 'Reichweite');

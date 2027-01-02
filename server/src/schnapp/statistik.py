@@ -62,17 +62,19 @@ async def statistik(request: Request, konto: CurrentAccount) -> dict:
             z = await _stand(conn, spiel)
             team = z.spieler[ich].team
             runden = [r for r in z.runden if wertung.zaehlt(r)]
-            if team is None or not runden:
+            if team is None:
                 continue
             sicht = sichtbar.sicht(z, team)
             wo = {"spiel": str(spiel), "name": name, "gebiet": gebiet, "am": beginn.isoformat()}
-            zahlen["spiele"] += 1
-            zahlen["gewonnen"] += team in sicht["sieger"]
-            zahlen["gefunden"] += sum(team in r["finder"] for r in runden)
             platz = next((w["platz"] for w in sicht["wertung"] if w["team"] == team), None)
             if len(letzte) < LETZTE:
                 fertig = z.ende_grund in wertung.REGULAER
                 letzte.append(wo | {"teams": len(z.teams), "platz": platz if fertig else None})
+            if not runden:  # ended before any round counted: only the way to its look back
+                continue
+            zahlen["spiele"] += 1
+            zahlen["gewonnen"] += team in sicht["sieger"]
+            zahlen["gefunden"] += sum(team in r["finder"] for r in runden)
             for r in runden:
                 zeit = int(r["versteckt_s"])
                 for wer in _im_team(z, r["team"]):

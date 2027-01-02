@@ -92,6 +92,9 @@ class _WacheState extends ConsumerState<_Wache> {
   _ende;
   Object? _endphaseGezeigt;
 
+  /// Round and whether everybody was riding along, as last told by a signal.
+  ({Object? runde, bool faehrt})? _fahrt;
+
   /// Calls for help of others as last told by a signal, and whether an emergency was running then.
   Set<String> _rufe = const {};
   bool _notfall = false;
@@ -150,7 +153,11 @@ class _WacheState extends ConsumerState<_Wache> {
     final ich = sicht.spieler[stand.konto];
     final team = ich is Map ? ich['team'] : null;
     // The start is still heard on the way; silent from the hiding place on, at the latest when the search begins
-    final platz = sicht.phase != 'verstecken' || sicht.runde?['mitte'] != null;
+    final platz = switch (sicht.phase) {
+      'anfahrt' => false,
+      'verstecken' => sicht.runde?['mitte'] != null,
+      _ => true,
+    };
     final gefunden = sicht.phase == 'gefunden';
     final notfall = notfallLaeuft(stand);
     _signal.verstecken(
@@ -162,6 +169,7 @@ class _WacheState extends ConsumerState<_Wache> {
           team == sicht.runde?['team'],
     );
     _notfallMelden(sicht, stand.konto);
+    _fahrtMelden(sicht, stand.konto);
     _zoneMelden(sicht);
     _fragenMelden(sicht, stand.konto);
     _kartenMelden(sicht, stand.konto);
@@ -206,6 +214,43 @@ class _WacheState extends ConsumerState<_Wache> {
       );
     // Not only with the stage: that shows nothing in the background
     signale.geben(Signal.notfall);
+  }
+
+  /// The drop is for everybody, hiders too: from now on the time runs. Taken back: only a hint.
+  void _fahrtMelden(SpielSicht sicht, String? konto) {
+    final neu = (runde: sicht.runde?['nr'], faehrt: sicht.phase == 'anfahrt');
+    final alt = _fahrt;
+    _fahrt = neu;
+    if (alt == null || alt.runde != neu.runde || alt.faehrt == neu.faehrt) {
+      return;
+    }
+    final signale = ref.read(signalgeberProvider);
+    if (neu.faehrt) {
+      signale.geben(Signal.hinweis);
+      return;
+    }
+    final t = Texte.of(context);
+    final ich = sicht.spieler[konto];
+    final team = beteiligt(sicht, sicht.runde?['team'] as String?);
+    final satz = ich is Map && ich['team'] == team.id
+        ? t.anfahrtMomentIhr
+        : t.startVersteckt(team.name);
+    ref
+        .read(buehneProvider)
+        .zeigen(
+          Auftritt(
+            ansage: '${t.anfahrtMoment} $satz',
+            bau: (context, lauf) => Moment(
+              lauf: lauf,
+              farbe: team.zeichen.farbe(context),
+              titel: t.anfahrtMoment,
+              text: satz,
+              team: team.zeichen,
+            ),
+          ),
+        );
+    // Not only with the stage: that shows nothing in the background
+    signale.geben(Signal.rundenstart);
   }
 
   /// Hiders hear a new question, seekers a new answer.
@@ -458,6 +503,11 @@ class _WacheState extends ConsumerState<_Wache> {
     final team = teamsAus(sicht)
         .where((team) => team.id == sicht.runde?['team'])
         .firstOrNull;
+    final satz = team == null
+        ? null
+        : sicht.phase == 'anfahrt'
+        ? t.startFahrt(team.name)
+        : t.startVersteckt(team.name);
     ref.read(buehneProvider)
       ..zeigen(
         Auftritt(
@@ -474,14 +524,13 @@ class _WacheState extends ConsumerState<_Wache> {
       )
       ..zeigen(
         Auftritt(
-          ansage:
-              '${t.startLos} ${team == null ? '' : t.startVersteckt(team.name)}',
+          ansage: '${t.startLos} ${satz ?? ''}',
           beiBeginn: () => signale.geben(Signal.rundenstart),
           bau: (context, lauf) => Moment(
             lauf: lauf,
             farbe: team?.zeichen.farbe(context) ?? Farben.of(context).akzent,
             titel: t.startLos,
-            text: team == null ? null : t.startVersteckt(team.name),
+            text: satz,
             team: team?.zeichen,
           ),
         ),

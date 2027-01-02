@@ -7,9 +7,9 @@ from datetime import timedelta
 
 import pytest
 from karten_simulation import simulieren
+from regelhilfe import abgelehnt, ergebnis, minuten
 from spielhilfe import DORT, FOTO, HIER, ZIEHEN, Partie, regeln
 from test_fragen import partie as mit_karte
-from test_spielregeln import abgelehnt, ergebnis, minuten
 
 from schnapp.live import sichtbar
 from schnapp.live.strom import Strom

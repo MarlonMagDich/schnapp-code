@@ -32,6 +32,8 @@ TEXTE = {
     "nicht_im_team": "Diese Person ist nicht in deinem Team.",
     "standort_sprung": "Dieser Standort passt nicht zu eurem letzten.",
     "ort_nicht_erlaubt": "An diesem Ort ist das nicht erlaubt.",
+    "absetzen_ausserhalb": "Absetzen könnt ihr nur in eurem Spielgebiet.",
+    "absetzen_fest": "Das Absetzen lässt sich nicht mehr zurücknehmen.",
     "ausserhalb_zone": "Dieser Ort liegt nicht in eurer Versteckzone.",
     "frage_offen": "Eure letzte Frage ist noch offen.",
     "frage_unbekannt": "Diese Frage gibt es in diesem Spiel nicht.",

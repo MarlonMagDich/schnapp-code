@@ -125,6 +125,12 @@ class Partie:
         reihenfolge = reihenfolge or sorted(self.z.teams)
         return self.tue("spiel_starten", "a1", ort=HIER, reihenfolge=list(reihenfolge), **daten)
 
+    def ohne_start(self, reihenfolge=None):
+        """The game begins with a ride: no start point yet."""
+        reihenfolge = list(reihenfolge or sorted(self.z.teams))
+        self.tue("spiel_starten", "a1", reihenfolge=reihenfolge)
+        return self
+
     def suchen(self, reihenfolge=None):
         """To the start of the search, with a centre."""
         if self.z.phase == zs.LOBBY:
@@ -132,6 +138,8 @@ class Partie:
         else:
             self.tue("runde_starten", self.z.gastgeber, ort=HIER)
         wer, minuten = self.z.runde.team + "1", self.z.regeln.versteckzeit_min
+        if self.z.phase == zs.ANFAHRT:
+            self.tue("hier_absetzen", wer, ort=HIER)
         self.tue("hier_verstecken", wer, ort=HIER)
         if self.spiel.ortung_ueberwachen:  # the search needs a place that is not old (S-23)
             self.warte(minutes=minuten - 1)
@@ -189,9 +197,13 @@ def pruefe_zustand(spiel, jetzt):
     aktiv = set(z.aktive_teams())
     sucher = aktiv - {r.team}
     assert r.team in aktiv
-    assert (r.suche_ab is None or r.umzug_seit is not None) == (z.phase == zs.VERSTECKEN)
+    vorher = (zs.ANFAHRT, zs.VERSTECKEN)
+    assert (r.suche_ab is None or r.umzug_seit is not None) == (z.phase in vorher)
+    assert (zs.ANFAHRT in z.stopps) == (z.phase == zs.ANFAHRT)
+    assert z.phase != zs.ANFAHRT or (r.startpunkt is None and r.suche_ab is None)
+    assert (r.faehrt_seit() is not None) == (z.stopps == {zs.ANFAHRT})
     assert r.umzug_seit is None or (r.umgezogen and not r.fragen and not r.hand and not r.ziehungen)
-    if z.phase != zs.VERSTECKEN and spiel.modus.mit_zone:
+    if z.phase not in vorher and spiel.modus.mit_zone:
         assert r.mitte_gesetzt
     assert (z.phase == zs.GEFUNDEN) == bool(r.bestaetigt())
     if z.phase in zs.SUCHPHASEN:

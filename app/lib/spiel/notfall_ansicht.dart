@@ -20,7 +20,7 @@ import 'package:schnapp/live/schnittstelle.g.dart';
 import 'package:schnapp/live/verbindungs_anzeige.dart';
 import 'package:schnapp/ortung/ortung.dart';
 import 'package:schnapp/spiel/chat.dart';
-import 'package:schnapp/spiel/runde_ansicht.dart';
+import 'package:schnapp/spiel/runde_teile.dart';
 import 'package:schnapp/spiel/spiel_dienst.dart';
 import 'package:schnapp/spiel/spiel_karte.dart';
 import 'package:schnapp/spiel/teams.dart';

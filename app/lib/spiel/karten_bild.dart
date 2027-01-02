@@ -58,6 +58,58 @@ class KartenBild extends StatelessWidget {
   }
 }
 
+/// Words of the cards that are too long for a narrow phone with large letters, and where they divide.
+const _fugen = [
+  'Doppel|gänger',
+  'Karten|tausch',
+  'Kompass|fluch',
+  'Schweige|fluch',
+  'Sehens|würdigkeit',
+  'Statuen|fluch',
+  'Touristen|fluch',
+  'Treppen|fluch',
+];
+
+/// Text in the size the person has set. A long word that does not fit into a line gets a hyphen where it
+/// divides; Flutter shows none for a soft one.
+class _Worte extends StatelessWidget {
+  const new(this.text, this.stil);
+
+  final String text;
+  final TextStyle stil;
+
+  @override
+  Widget build(BuildContext context) {
+    // In normal size every word fits
+    if (!grosseSchrift(context)) return Text(text, style: stil);
+    return LayoutBuilder(builder: _geteilt);
+  }
+
+  Widget _geteilt(BuildContext context, BoxConstraints platz) {
+    final wort = TextPainter(
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+    var geteilt = text;
+    for (final fuge in _fugen) {
+      final ganz = fuge.replaceAll('|', '');
+      if (!text.contains(ganz)) continue;
+      // With the full stop that may follow
+      wort
+        ..text = TextSpan(
+          text: '$ganz.',
+          style: DefaultTextStyle.of(context).style.merge(stil),
+        )
+        ..layout();
+      if (wort.width > platz.maxWidth) {
+        geteilt = geteilt.replaceAll(ganz, fuge.replaceAll('|', '-'));
+      }
+    }
+    wort.dispose();
+    return Text(geteilt, semanticsLabel: text, style: stil);
+  }
+}
+
 /// The whole card over the full width, with everything it says.
 class KartenTafel extends StatelessWidget {
   const new(this.karte, {this.gewaehlt, super.key});
@@ -72,6 +124,19 @@ class KartenTafel extends StatelessWidget {
     final t = Texte.of(context);
     final farben = Farben.of(context);
     final gross = grosseSchrift(context);
+    // Large letters need the full width: the tick moves up
+    final haken = switch (gewaehlt) {
+      final an? => Icon(
+        an ? Icons.check_circle : Icons.circle_outlined,
+        size: 28,
+        color: farben.aufTeam,
+      ),
+      null => null,
+    };
+    final sorte = Text(
+      t.kartenSorteLang(karte.sorte.name),
+      style: Schrift.winzig.copyWith(color: farben.aufTeam),
+    );
     return Container(
       constraints: const BoxConstraints(minHeight: 116),
       padding: const EdgeInsets.all(Abstand.l),
@@ -90,36 +155,31 @@ class KartenTafel extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  t.kartenSorteLang(karte.sorte.name),
-                  style: Schrift.winzig.copyWith(color: farben.aufTeam),
-                ),
-                Text(
+                if (gross && haken != null)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: sorte),
+                      haken,
+                    ],
+                  )
+                else
+                  sorte,
+                _Worte(
                   karte.titel(t),
-                  textScaler: MediaQuery.textScalerOf(context)
-                      .clamp(maxScaleFactor: 1.4),
-                  style: Schrift.abschnitt.copyWith(color: farben.aufTeam),
+                  Schrift.abschnitt.copyWith(color: farben.aufTeam),
                 ),
                 const SizedBox(height: Abstand.xs),
-                Text(
+                _Worte(
                   karte.text(t),
-                  // „Sehenswürdigkeit“ in one piece on very narrow phones
-                  textScaler: MediaQuery.sizeOf(context).width < 360
-                      ? MediaQuery.textScalerOf(context)
-                            .clamp(maxScaleFactor: 1.5)
-                      : null,
-                  style: Schrift.text.copyWith(color: farben.aufTeam),
+                  Schrift.text.copyWith(color: farben.aufTeam),
                 ),
               ],
             ),
           ),
-          if (gewaehlt case final an?) ...[
+          if (!gross && haken != null) ...[
             const SizedBox(width: Abstand.s),
-            Icon(
-              an ? Icons.check_circle : Icons.circle_outlined,
-              size: 28,
-              color: farben.aufTeam,
-            ),
+            haken,
           ],
         ],
       ),

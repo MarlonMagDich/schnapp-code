@@ -277,6 +277,41 @@ void main() {
     await u.ende(tester);
   });
 
+  testWidgets('with a ride: chosen in the rules, started without a place', (
+    tester,
+  ) async {
+    final u = SpielUmgebung()
+      ..geraet.ort = null
+      ..spielserver.quittiert = true;
+    await u.imSpiel(tester, lobby());
+    await tippe(tester, 'Regeln');
+    await tippe(tester, 'Regeln ändern');
+    await tippe(tester, 'Sucher absetzen');
+    expect(find.textContaining('Das Spielende bleibt fest'), findsNothing);
+    await tippe(tester, 'Mehrere Tage');
+    expect(find.textContaining('Das Spielende bleibt fest'), findsOneWidget);
+    await tippe(tester, 'Für alle ändern');
+    final neu = (u.aktionen.last.$2! as Map)['regeln'] as Map;
+    expect(neu['rundenstart'], 'absetzen');
+    await u.aendere(tester, {'regeln': neu});
+    await tester.tap(find.byType(BackButton));
+    await echt(tester);
+    await tippe(tester, 'Spiel starten');
+    expect(u.spielserver.leitung.aktionen.last['was'], 'spiel_starten');
+    expect(u.spielserver.leitung.aktionen.last['ort'], isNull);
+    // Later rounds as well
+    await u.aendere(tester, {
+      'phase': 'wechsel',
+      'naechstes_team': 't1',
+      'reihenfolge': ['t1', 't2'],
+    });
+    expect(find.textContaining('fahrt ihr alle zusammen los'), findsOneWidget);
+    await tippe(tester, 'Nächste Runde starten');
+    expect(u.spielserver.leitung.aktionen.last['was'], 'runde_starten');
+    expect(u.spielserver.leitung.aktionen.last['ort'], isNull);
+    await u.ende(tester);
+  });
+
   Map<String, Object?> gestartet({required Duration vor}) => {
     'phase': 'verstecken',
     'gestartet': DateTime.now().toUtc().subtract(vor).toIso8601String(),

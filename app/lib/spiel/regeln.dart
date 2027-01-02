@@ -51,7 +51,8 @@ class const Regeln(final Map<String, Object?> werte) {
 
   /// Shown in this order; everything else in [werte] belongs to one of them.
   static const namen = [
-    ...['dauer', 'durchgaenge', 'versteckort', 'versteckzeit_min'],
+    ...['dauer', 'durchgaenge', 'rundenstart'],
+    ...['versteckort', 'versteckzeit_min'],
     ...['verlaengerung_min', 'zonenradius_m', 'mitte', 'verkehrsmittel'],
     ...['antwortzeit_min', 'foto_antwort_min', 'handkarten'],
     ...['endphase_fuer_sucher', 'nachtruhe'],
@@ -60,7 +61,11 @@ class const Regeln(final Map<String, Object?> werte) {
   /// Chosen on pages of their own, so they do not make the rules „eigene“.
   static const eckdaten = {'dauer', 'zonenradius_m', 'mitte'};
 
+  /// Whether a round begins with a ride. A view remembered from an older version does not say it.
+  bool get mitAnfahrt => werte['rundenstart'] == 'absetzen';
+
   Object? _wert(String name) => switch (name) {
+    'rundenstart' => mitAnfahrt,
     'dauer' => (werte['dauer_stunden'], werte['dauer_tage']),
     'nachtruhe' => nachtruhe,
     'verkehrsmittel' => ([...verkehrsmittel]..sort()).join(','),
@@ -151,6 +156,7 @@ String dauerText(Texte t, Regeln r) => switch (r['dauer_tage']) {
 String regelWert(Texte t, Regeln r, String name) => switch (name) {
   'dauer' => dauerText(t, r),
   'durchgaenge' => t.regelDurchgaenge(r.zahl(name)),
+  'rundenstart' => t.regelWahl(r.mitAnfahrt ? 'absetzen' : 'sofort'),
   'versteckort' || 'mitte' => t.regelWahl(r[name]! as String),
   'versteckzeit_min' ||
   'antwortzeit_min' ||

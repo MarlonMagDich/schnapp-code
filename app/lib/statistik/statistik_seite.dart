@@ -31,7 +31,7 @@ class StatistikSeite extends ConsumerWidget {
         nochmal: () => ref.invalidate(statistikProvider),
       );
     }
-    if (s.spiele == 0) {
+    if (s.letzte.isEmpty) {
       return Scaffold(
         appBar: AppBar(title: Text(t.statTitel)),
         body: SafeArea(

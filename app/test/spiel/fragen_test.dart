@@ -89,6 +89,21 @@ void main() {
     await u.ende(tester);
   });
 
+  testWidgets('the game ends while the questions are open: award ceremony', (
+    tester,
+  ) async {
+    final u = await sucher(tester);
+    await tippe(tester, 'Frage stellen');
+    expect(find.byType(FragenSeite), findsOneWidget);
+    await u.aendere(tester, {...nachSpiel(), 'runde': null});
+    await bis(tester, () => find.byType(FragenSeite).evaluate().isEmpty);
+    await tester.pump(Dauer.auftrittMax);
+    await tester.pump(Dauer.auftrittMax);
+    await echt(tester);
+    expect(find.text('Endstand'), findsOneWidget);
+    await u.ende(tester);
+  });
+
   testWidgets('without a place nothing is asked and the page says why', (
     tester,
   ) async {

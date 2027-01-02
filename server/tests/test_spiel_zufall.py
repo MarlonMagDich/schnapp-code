@@ -51,7 +51,13 @@ def zufaellige_aktion(w, p):
         return karte[0], w.choice(z.mitglieder(karte[2] if len(karte) > 2 else z.runde.team)), karte[1]
     if z.phase == zs.WECHSEL and w.random() < (0.1 if len(z.aktive_teams()) > 2 else 0.03):
         return "verlassen", w.choice(z.mitglieder(z.naechstes_team)), {}
-    art, wer = w.choice(list(aktionsarten().items()))
+    if z.phase == zs.ANFAHRT and w.random() < 0.3:
+        return "hier_absetzen", w.choice(z.mitglieder(z.runde.team)), {"ort": w.choice([HIER, DORT])}
+    if z.runde and z.runde.zuruecknehmen_bis() and w.random() < 0.15:
+        return "absetzen_zuruecknehmen", w.choice(z.mitglieder(z.runde.team)), {}
+    # Without the rule nobody rides; left out, so that the other games stay as they were
+    fahrt = {"hier_absetzen", "absetzen_zuruecknehmen"} if z.regeln.rundenstart == "sofort" else set()
+    art, wer = w.choice([(a, wer) for a, wer in aktionsarten().items() if a not in fahrt])
     if art in SELTEN and w.random() < 0.97:
         art, wer = "standort", "team"
     leute = [*z.spieler, f"n{w.randrange(5)}"]
@@ -64,7 +70,10 @@ def zufaellige_aktion(w, p):
     offen = list(z.runde.fragen) if z.runde else []
     hand = z.runde.hand if z.runde else []
     neue_regeln = regeln(
-        w.choice(["klein", "gross"]), handkarten=w.randint(1, 6), durchgaenge=w.randint(1, 3)
+        w.choice(["klein", "gross"]),
+        handkarten=w.randint(1, 6),
+        durchgaenge=w.randint(1, 3),
+        rundenstart=z.regeln.rundenstart,
     ).als_json()
     daten = {
         "team": w.choice([*teams, None]) if art == "beitreten" else f"t{w.randrange(8)}",
@@ -123,8 +132,11 @@ def _karten(w, r, teams):
 
 
 def ein_lauf(seed, gelungen):
+    """Every sixth game with rides (S-165)."""
     w = random.Random(seed)
     werte = {"groesse": w.choice(["klein", "gross"]), "versteckzeit_min": w.choice([5, 60])}
+    if seed % 6 == 5:
+        werte["rundenstart"] = "absetzen"
     modus = w.choice(["klassisch", "versus"])
     start = START + timedelta(hours=w.randrange(6))
     p = Partie("abcd"[: w.randint(3, 4)], modus, start=start, durchgaenge=w.choice([1, 1, 2, 3]), **werte)

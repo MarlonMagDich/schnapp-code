@@ -46,7 +46,8 @@ List<_Eintrag> _alle(Texte t) {
   );
   return [
     ablauf(t.nachZiel, t.nachZielText, ['dauer', 'durchgaenge']),
-    ablauf(t.nachStart, t.nachStartText),
+    ablauf(t.nachStart, t.nachStartText, ['rundenstart']),
+    ablauf(t.nachAbsetzen, t.nachAbsetzenText, ['rundenstart']),
     ablauf(t.nachVerstecken, t.nachVersteckenText, [
       ...['versteckzeit_min', 'versteckort', 'verkehrsmittel'],
       'verlaengerung_min',

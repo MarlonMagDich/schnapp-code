@@ -62,6 +62,21 @@ void main() {
     await ohne.ende(tester);
   });
 
+  testWidgets('a game that ended before any round counted stays in reach', (
+    tester,
+  ) async {
+    final u = SpielUmgebung()
+      ..statistik = {
+        ...leereStatistik,
+        'letzte': [(volleStatistik['letzte']! as List).last],
+      };
+    await u.start(tester);
+    await tippe(tester, 'Statistik');
+    expect(find.text('Noch kein Spiel zu Ende'), findsNothing);
+    expect(find.text('Geburtstag von Leo'), findsOneWidget);
+    await u.ende(tester);
+  });
+
   testWidgets('rules: search, parts and the disclaimer', (tester) async {
     final u = SpielUmgebung();
     await u.start(tester);

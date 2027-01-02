@@ -3,7 +3,7 @@ import 'package:schnapp/karte/ort.dart';
 import 'package:schnapp/prototyp/profil.dart';
 
 /// All numbers of the location in one place, to be tuned after the field test (docs/messung-ortung.md, BA-20/T12).
-/// The limits of the server (S-54 to S-56, S-87) stand in `spiel/kern.py`.
+/// The limits of the server (S-54 to S-56, S-87) stand in `spiel/teile/orte.py` and `uhren.py`.
 abstract final class OrtungsWerte {
   /// How often a place is sent, by phase.
   static const verstecken = Duration(seconds: 15);
@@ -14,6 +14,9 @@ abstract final class OrtungsWerte {
   /// Close to the edge of the zone or outside: the 2 min have to be right.
   static const amRand = Duration(seconds: 5);
   static const wechsel = Duration(seconds: 60);
+
+  /// Everybody rides along and nobody waits for a place: as rare as the saving profile allows (D-46).
+  static const anfahrt = Duration(minutes: 3);
 
   /// Nobody may be silent for longer (field test: at most 60 s between two fixes).
   static const hoechstens = Duration(seconds: 60);
@@ -71,6 +74,10 @@ class const OrtungsTakt(final Duration abstand, final OrtungsProfil profil) {
 }
 
 OrtungsTakt ortungsTakt(OrtungsLage l) {
+  // The server asks for no silent phone during the ride
+  if (l.phase == 'anfahrt') {
+    return const OrtungsTakt(OrtungsWerte.anfahrt, OrtungsProfil.sparsam);
+  }
   final genau = l.phase == 'endphase' || l.versteckt && l.amRand;
   var abstand = switch (l.phase) {
     _ when l.versteckt && l.amRand => OrtungsWerte.amRand,
