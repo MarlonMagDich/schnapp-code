@@ -69,6 +69,7 @@ class FalschesGeraet implements Geraet {
   File? foto;
   File? verloren;
   void Function()? beimAufnehmen;
+  int kameraGeoeffnet = 0;
 
   /// Holds only the next recovery, or every open camera, until it is completed.
   Future<void>? verlorenWartet;
@@ -77,6 +78,7 @@ class FalschesGeraet implements Geraet {
 
   @override
   Future<File?> fotoAufnehmen() async {
+    kameraGeoeffnet++;
     if (kameraFehler case final f?) throw f;
     beimAufnehmen?.call();
     await kameraWartet;

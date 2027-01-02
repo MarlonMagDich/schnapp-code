@@ -1,7 +1,7 @@
 """Push messages through Firebase, for Android and iPhone.
 
 Google and Apple see every message, and it stands on the lock screen. So a message is only one of the fixed
-texts below plus the id of the game: `senden` takes no text and no data. Kinds and recipients: BA-16.
+texts of `mitteilungen.py` plus the id of the game: `senden` takes no text and no data.
 """
 
 from __future__ import annotations
@@ -9,9 +9,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Callable, Collection, Iterable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, Literal
 from uuid import UUID
 from weakref import WeakValueDictionary
@@ -20,10 +21,11 @@ import httpx
 import jwt
 from fastapi import APIRouter, Request, Response
 from psycopg_pool import AsyncConnectionPool
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from schnapp.deps import CurrentAccount
 from schnapp.google import GoogleAccess
+from schnapp.mitteilungen import ARTEN, IMMER, SCHALTER, THEMEN, Art
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -33,38 +35,69 @@ SEND_URL = "https://fcm.googleapis.com/v1/projects/{project}/messages:send"
 JE_KONTO = 5  # devices of one account; the oldest one falls out
 GLEICHZEITIG = 10
 SENDEFRIST = 10  # seconds for one request; signing off waits at most this long
-HALTBAR = 3600  # seconds until an undelivered message is worthless
+HALTBAR = 3600  # seconds until an undelivered message is worthless, unless its kind says something else
+STILLE = "stille.wav"
 
 
 @dataclass(frozen=True)
-class Mitteilung:
-    titel: str
-    text: str
+class Handy:
+    """A phone and what its settings ask for. Android phones read their own settings again when a message
+    arrives; for an iPhone everything must be right in the message."""
+
+    fid: str
+    registration: UUID
+    system: str
+    aus: frozenset[str] = frozenset()
+    ton: bool = True
+    vibration: bool = True
+    ton_im_versteck: bool = False
+
+    def erlaubt(self, art: str | None) -> str | None:
+        """None: this phone is not to show it."""
+        if art is None or ARTEN[art].schalter == IMMER:
+            return art
+        return None if ARTEN[art].schalter in self.aus else art
+
+    def klang(self, art: Art, leise: bool) -> str | None:
+        """Sound file on an iPhone. Without any, it does not vibrate either."""
+        if self.ton and (not leise or self.ton_im_versteck or art.schalter == IMMER):
+            return f"{SCHALTER[art.schalter][0]}.wav"
+        return STILLE if self.vibration else None
 
 
-MITTEILUNGEN = {
-    "neues": Mitteilung("Schnapp", "In deinem Spiel gibt es etwas Neues."),
-    "notfall": Mitteilung("Notfall", "Jemand aus deinem Spiel braucht Hilfe. Öffne Schnapp."),
-}
-
-
-def nachricht(fid: str, art: str, spiel: UUID, bis: int) -> dict:
-    """`bis`: Unix time after which neither system delivers it any more."""
-    m = MITTEILUNGEN[art]
+def nachricht(h: Handy, art: str | None, spiel: UUID, bis: int, weg: Iterable[str] = (), leise=False) -> dict:
+    """`bis`: Unix time after which neither system delivers it any more. `art` None: only takes away the
+    notifications about the subjects `weg`."""
+    a = None if art is None else ARTEN[art]
     # Android counts from the arrival at Firebase, up to SENDEFRIST from now. 0: at once or never
     ttl = max(0, int(bis - time.time() - SENDEFRIST))
-    return {
-        "message": {
-            "fid": fid,
-            "notification": {"title": m.titel, "body": m.text},
-            "data": {"art": art, "spiel": str(spiel)},
-            "android": {"priority": "HIGH", "ttl": f"{ttl}s"},
-            "apns": {
-                "headers": {"apns-priority": "10", "apns-expiration": str(bis)},
-                "payload": {"aps": {"sound": "default"}},
-            },
-        }
-    }
+    daten = {"spiel": str(spiel)}
+    if weg := ",".join(str(THEMEN[t]) for t in sorted(weg, key=THEMEN.get)):
+        daten["weg"] = weg
+    if a is not None:
+        daten |= {"art": art, "nr": str(THEMEN[a.thema]), "schalter": a.schalter, "aktion": a.aktion}
+    if h.system == "android":  # the app shows it itself (`hintergrund.dart`), only so it can have buttons
+        if a is not None:
+            daten |= {"titel": a.titel, "text": a.text} | ({"leise": "1"} if leise else {})
+        system = {"android": {"priority": "NORMAL" if a is None else "HIGH", "ttl": f"{ttl}s"}}
+    else:
+        koepfe, aps = {"apns-expiration": str(bis)}, {"content-available": 1}
+        if a is None:
+            koepfe |= {"apns-push-type": "background", "apns-priority": "5"}
+        else:
+            # The same id as a notification of the app itself: a newer one takes its place
+            koepfe |= {"apns-push-type": "alert", "apns-priority": "10"}
+            koepfe["apns-collapse-id"] = str(THEMEN[a.thema])
+            aps |= {
+                "alert": {"title": a.titel, "body": a.text},
+                "category": a.aktion,
+                "thread-id": str(spiel),
+                "interruption-level": "time-sensitive" if SCHALTER[a.schalter][1] == "dringend" else "active",
+            }
+            if klang := h.klang(a, leise):
+                aps["sound"] = klang
+        system = {"apns": {"headers": koepfe, "payload": {"aps": aps}}}
+    return {"message": {"fid": h.fid, "data": daten} | system}
 
 
 class Telefon:
@@ -96,7 +129,14 @@ class Telefon:
 
 
 class Push:
-    def __init__(self, pool: AsyncConnectionPool, client: httpx.AsyncClient, account: dict):
+    def __init__(
+        self,
+        pool: AsyncConnectionPool,
+        client: httpx.AsyncClient,
+        account: dict,
+        aus: frozenset[str] = frozenset(),
+    ):
+        self._aus = aus  # switched off for everybody
         self._pool, self._client = pool, client
         self._access = GoogleAccess(client, account, SCOPE)
         self._url = SEND_URL.format(project=account["project_id"])
@@ -106,19 +146,37 @@ class Push:
     def telefon(self, fid: str) -> Telefon:
         return self._telefone.setdefault(fid, Telefon())
 
-    async def senden(self, konten: Iterable[UUID], art: str, spiel: UUID) -> int:
-        """To all devices of these accounts; returns how many Firebase accepted. Never raises because of
-        Google: the message also waits in the app."""
-        bis = int(time.time()) + HALTBAR
+    async def senden(
+        self,
+        konten: Iterable[UUID],
+        art: str | None,
+        spiel: UUID,
+        weg: Collection[str] = (),
+        leise: bool = False,
+    ) -> int:
+        """To all devices of these accounts that have not switched it off; returns how many Firebase
+        accepted. Never raises because of Google: the message also waits in the app. `weg`: subjects whose
+        notifications are out of date."""
+        if art is not None and ARTEN[art].schalter in self._aus:
+            art = None
+        if art is None and not weg:
+            return 0
+        bis = int(time.time()) + (HALTBAR if art is None else ARTEN[art].haltbar)
         async with self._pool.connection() as conn:
             cursor = await conn.execute(
-                "SELECT fid, registration FROM devices WHERE account_id = ANY(%s)", (list(konten),)
+                "SELECT fid, registration, system, muted, sound, vibration, sound_hiding FROM devices"
+                " WHERE account_id = ANY(%s)",
+                (list(konten),),
             )
-            geraete = await cursor.fetchall()
-        ergebnisse = await asyncio.gather(*(self._einzeln(f, r, art, spiel, bis) for f, r in geraete))
-        if weg := [r for (_, r), e in zip(geraete, ergebnisse, strict=True) if e is None]:
+            alle = [Handy(f, r, s, frozenset(m), *rest) for f, r, s, m, *rest in await cursor.fetchall()]
+        # Whoever has switched it off still gets rid of what is out of date
+        handys = [(h, h.erlaubt(art)) for h in alle if weg or h.erlaubt(art)]
+        ergebnisse = await asyncio.gather(
+            *(self._einzeln(h, partial(nachricht, h, a, spiel, bis, weg, leise), bis) for h, a in handys)
+        )
+        if tot := [h.registration for (h, _), e in zip(handys, ergebnisse, strict=True) if e is None]:
             async with self._pool.connection() as conn:
-                await conn.execute("DELETE FROM devices WHERE registration = ANY(%s)", (weg,))
+                await conn.execute("DELETE FROM devices WHERE registration = ANY(%s)", (tot,))
         return sum(e is True for e in ergebnisse)
 
     async def _gilt(self, registration: UUID) -> bool:
@@ -126,7 +184,7 @@ class Push:
             cursor = await conn.execute("SELECT 1 FROM devices WHERE registration = %s", (registration,))
             return await cursor.fetchone() is not None
 
-    async def _einzeln(self, fid: str, registration: UUID, art: str, spiel: UUID, bis: int) -> bool | None:
+    async def _einzeln(self, h: Handy, bauen: Callable[[], dict], bis: int) -> bool | None:
         """None: this device does not exist any more."""
         async with self._platz:
             for versuch in range(2):
@@ -134,9 +192,9 @@ class Push:
                     await asyncio.sleep(1)
                 try:
                     token = await self._access.token()
-                    async with self.telefon(fid).benachrichtigen():
+                    async with self.telefon(h.fid).benachrichtigen():
                         # Meanwhile the phone may have signed off or changed hands
-                        if not await self._gilt(registration):
+                        if not await self._gilt(h.registration):
                             return False
                         # The request may still wait for a connection: it ends with the deadline too
                         rest = bis - time.time()
@@ -145,7 +203,7 @@ class Push:
                         async with asyncio.timeout(min(SENDEFRIST, rest)):
                             antwort = await self._client.post(
                                 self._url,
-                                json=nachricht(fid, art, spiel, bis),
+                                json=bauen(),
                                 headers={"Authorization": f"Bearer {token}"},
                             )
                 except (
@@ -175,6 +233,11 @@ class Geraet(BaseModel):
     model_config = ConfigDict(extra="forbid")
     fid: Fid
     system: Literal["android", "ios"]
+    # Unknown names come from another version of the app and do no harm
+    aus: list[Annotated[str, StringConstraints(max_length=20)]] = Field([], max_length=20)
+    ton: bool = True
+    vibration: bool = True
+    ton_im_versteck: bool = False
 
 
 class Abmeldung(BaseModel):
@@ -192,12 +255,15 @@ def _sperre(request: Request, fid: str) -> AbstractAsyncContextManager:
 async def geraet_melden(request: Request, konto: CurrentAccount, g: Geraet) -> Response:
     async with _sperre(request, g.fid), request.app.state.pool.connection() as conn, conn.transaction():
         await conn.execute(
-            "INSERT INTO devices (fid, account_id, system) VALUES (%s, %s, %s)"
+            "INSERT INTO devices (fid, account_id, system, muted, sound, vibration, sound_hiding)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s)"
             " ON CONFLICT (fid) DO UPDATE SET registration = CASE"
             " WHEN devices.account_id = excluded.account_id THEN devices.registration"
             " ELSE excluded.registration END, account_id = excluded.account_id,"
-            " system = excluded.system, seen_at = clock_timestamp()",
-            (g.fid, konto.id, g.system),
+            " system = excluded.system, muted = excluded.muted, sound = excluded.sound,"
+            " vibration = excluded.vibration, sound_hiding = excluded.sound_hiding,"
+            " seen_at = clock_timestamp()",
+            (g.fid, konto.id, g.system, g.aus, g.ton, g.vibration, g.ton_im_versteck),
         )
         await conn.execute(
             "DELETE FROM devices WHERE fid IN (SELECT fid FROM devices WHERE account_id = %s"

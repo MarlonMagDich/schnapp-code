@@ -9,10 +9,12 @@ val uploadSchluessel = providers.environmentVariable("ANDROID_KEYSTORE").orNull
 
 android {
     namespace = "com.mmd.schnapp"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications needs it; Flutter 3.47 still says 36
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true // flutter_local_notifications
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -52,4 +54,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

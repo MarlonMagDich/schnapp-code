@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:schnapp/einstellungen/einstellungen_seite.dart';
 import 'package:schnapp/einstellungen/konto_loeschen_seite.dart';
+import 'package:schnapp/einstellungen/mitteilungen_seite.dart';
 import 'package:schnapp/einstellungen/wege_seite.dart';
 import 'package:schnapp/konto/anfang_seiten.dart';
 import 'package:schnapp/konto/anmelden_seite.dart';
@@ -28,6 +29,7 @@ void main() {
     'profil': (const ProfilSeite(), 844),
     'einfuehrung': (const EinfuehrungSeite(), 844),
     'einstellungen': (const EinstellungenSeite(), 1500),
+    'mitteilungen': (const MitteilungenSeite(), 1300),
     'wege': (const WegeSeite(), 844),
     'konto-loeschen': (const KontoLoeschenSeite(), 844),
     'hilfe': (const HilfeSeite(), 844),

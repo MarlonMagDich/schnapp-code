@@ -7,9 +7,13 @@ import 'package:schnapp/gestaltung/signal.dart';
 import 'package:schnapp/gestaltung/signalgeber.dart';
 import 'package:schnapp/konto/anmeldung.dart';
 import 'package:schnapp/konto/server.dart';
+import 'package:schnapp/l10n/texte.dart';
 import 'package:schnapp/live/live_anbieter.dart';
 import 'package:schnapp/live/push_anmeldung.dart';
 import 'package:schnapp/live/speicher.dart';
+import 'package:schnapp/mitteilung/ausgabe.dart';
+import 'package:schnapp/mitteilung/mitteilung.dart';
+import 'package:schnapp/mitteilung/mitteilungen.dart';
 
 class FalscheAnmeldung implements Anmeldung {
   new({this.angemeldet = false, this.wege = const {Weg.email}});
@@ -148,6 +152,10 @@ class FalscherServer {
 }
 
 class StillerPush implements PushDienst {
+  @override
+  Stream<Map<String, dynamic>> get geoeffnet => const Stream.empty();
+  @override
+  Future<Map<String, dynamic>?> startNachricht() async => null;
   bool abgemeldet = false;
   @override
   Future<void> registrieren() async {}
@@ -171,6 +179,57 @@ class FalscherSpeicher implements Speicher {
   dynamic noSuchMethod(Invocation aufruf) => super.noSuchMethod(aufruf);
 }
 
+/// Remembers what the phone would show.
+class FalscheAusgabe implements MitteilungsAusgabe {
+  void Function(Getippt)? getippt;
+  final Map<int, Mitteilung> gezeigt = {};
+  final Map<int, (Mitteilung, DateTime)> geplant = {};
+  final List<String> verlauf = [];
+  bool puenktlich = true;
+
+  @override
+  Future<void> einrichten(
+    Texte t,
+    SignalEinstellung e, {
+    void Function(Getippt)? getippt,
+  }) async => this.getippt = getippt;
+
+  @override
+  Future<void> kanaele(Texte t, SignalEinstellung e) async =>
+      verlauf.add('kanaele');
+
+  @override
+  Future<void> zeigen(Texte t, Mitteilung m, SignalEinstellung e) async {
+    gezeigt[m.thema] = m;
+    verlauf.add('zeigen ${m.titel}');
+  }
+
+  @override
+  Future<void> planen(
+    Texte t,
+    Mitteilung m,
+    DateTime wann,
+    SignalEinstellung e,
+  ) async {
+    geplant[m.thema] = (m, wann);
+    verlauf.add('planen ${m.titel}');
+  }
+
+  @override
+  Future<void> entfernen(Iterable<int> themen) async {
+    for (final nr in themen) {
+      gezeigt.remove(nr);
+      geplant.remove(nr);
+    }
+  }
+
+  @override
+  Future<bool> genau() async => puenktlich;
+
+  @override
+  Future<void> genauErlauben() async => puenktlich = true;
+}
+
 class StillerMotor implements Motor {
   @override
   Future<void> vibrieren(Signal signal) async {}
@@ -186,6 +245,7 @@ class Umgebung {
   final FluechtigerMerker merker;
   final FalscherServer server = FalscherServer();
   final StillerPush push = StillerPush();
+  final FalscheAusgabe ausgabe = FalscheAusgabe();
   Motor motor = StillerMotor();
   final FalscherSpeicher speicher = FalscherSpeicher();
 
@@ -198,6 +258,7 @@ class Umgebung {
     serverProvider.overrideWithValue(server.frage),
     speicherProvider.overrideWithValue(echterSpeicher ?? speicher),
     motorProvider.overrideWithValue(motor),
+    mitteilungsAusgabeProvider.overrideWithValue(ausgabe),
     versionProvider.overrideWith((_) async => '1.2.3 (45)'),
     pushProvider.overrideWithValue(
       PushAnmeldung(

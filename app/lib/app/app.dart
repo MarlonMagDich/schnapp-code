@@ -11,6 +11,7 @@ import 'package:schnapp/gestaltung/buehne.dart';
 import 'package:schnapp/gestaltung/thema.dart';
 import 'package:schnapp/konto/konto_leitung.dart';
 import 'package:schnapp/l10n/texte.dart';
+import 'package:schnapp/mitteilung/antippen.dart';
 import 'package:schnapp/prototyp/ortungs_leiste.dart';
 import 'package:schnapp/spiel/begleiter.dart';
 import 'package:schnapp/spiel/spiel_dienst.dart';
@@ -69,9 +70,12 @@ class _SchnappAppState extends ConsumerState<SchnappApp> {
         weniger: darstellung.wenigerBewegung,
         child: Buehne(
           child: Spielbegleiter(
-            child: OrtungsLeiste(
-              zumSpiel: (spiel) => _wege.go('/spiel/$spiel'),
-              child: seite!,
+            child: Antippen(
+              gehen: _wege.go,
+              child: OrtungsLeiste(
+                zumSpiel: (spiel) => _wege.go('/spiel/$spiel'),
+                child: seite!,
+              ),
             ),
           ),
         ),

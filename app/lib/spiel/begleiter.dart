@@ -16,6 +16,9 @@ import 'package:schnapp/live/live_anbieter.dart';
 import 'package:schnapp/live/live_verbindung.dart';
 import 'package:schnapp/live/schnittstelle.g.dart';
 import 'package:schnapp/live/speicher.dart';
+import 'package:schnapp/mitteilung/erinnerungen.dart';
+import 'package:schnapp/mitteilung/mitteilung.dart';
+import 'package:schnapp/mitteilung/mitteilungen.dart';
 import 'package:schnapp/ortung/ortung.dart';
 import 'package:schnapp/ortung/ortung_plan.dart';
 import 'package:schnapp/spiel/chat.dart';
@@ -103,12 +106,16 @@ class _WacheState extends ConsumerState<_Wache> {
   int? _ungelesen;
   late final Ortung _ortung;
   late final SignalEinstellungen _signal;
+  late final Erinnerungen _erinnerungen;
+  late final Mitteilungen _mitteilungen;
 
   @override
   void initState() {
     super.initState();
     _ortung = ref.read(ortungProvider.notifier);
     _signal = ref.read(signalEinstellungProvider.notifier);
+    _erinnerungen = ref.read(erinnerungenProvider);
+    _mitteilungen = ref.read(mitteilungenProvider);
     _abo = ref.listenManual(liveProvider(widget.spiel), (_, _) {});
     _live = _abo.read();
     _live.stand.addListener(_neu);
@@ -124,6 +131,7 @@ class _WacheState extends ConsumerState<_Wache> {
     _live.stand.removeListener(_neu);
     _abo.close();
     final (ortung, signal) = (_ortung, _signal);
+    _erinnerungen.beenden();
     // The game is over or somebody else signed in: from now on nobody is located
     scheduleMicrotask(() {
       if (!ortung.lebt) return;
@@ -145,6 +153,7 @@ class _WacheState extends ConsumerState<_Wache> {
         text: t.spielMitteilungText,
       ),
     );
+    if (stand.netz != Netz.verbunden) _mitteilungen.getrennt();
     final sicht = stand.sicht;
     if (sicht == null) return;
     if (stand.netz != Netz.beendet) {
@@ -168,6 +177,7 @@ class _WacheState extends ConsumerState<_Wache> {
           team != null &&
           team == sicht.runde?['team'],
     );
+    _erinnerungen.folgen(widget.spiel, stand);
     _notfallMelden(sicht, stand.konto);
     _fahrtMelden(sicht, stand.konto);
     _zoneMelden(sicht);
@@ -180,6 +190,7 @@ class _WacheState extends ConsumerState<_Wache> {
       unawaited(ref.read(fotoAusgangProvider.notifier).jetztVersuchen());
     }
     _verbunden = verbunden;
+    if (verbunden) _mitteilungen.aufgeholt();
   }
 
   /// Everybody hears a call for help, also the hiders and whoever opens the app only now; the caller already has.
@@ -191,7 +202,7 @@ class _WacheState extends ConsumerState<_Wache> {
     };
     final alt = _rufe;
     _rufe = sicht.notfall == null ? const {} : {...alt, ...rufe};
-    final signale = ref.read(signalgeberProvider);
+    final signale = ref.read(spielSignaleProvider);
     if (rufe.difference(alt).isEmpty) {
       if (_notfall && sicht.notfall == null) signale.geben(Signal.hinweis);
       _notfall = sicht.notfall != null;
@@ -224,7 +235,7 @@ class _WacheState extends ConsumerState<_Wache> {
     if (alt == null || alt.runde != neu.runde || alt.faehrt == neu.faehrt) {
       return;
     }
-    final signale = ref.read(signalgeberProvider);
+    final signale = ref.read(spielSignaleProvider);
     if (neu.faehrt) {
       signale.geben(Signal.hinweis);
       return;
@@ -270,7 +281,7 @@ class _WacheState extends ConsumerState<_Wache> {
     final alt = _fragen;
     _fragen = neu;
     if (alt == null || alt.runde != neu.runde || team == null) return;
-    final signale = ref.read(signalgeberProvider);
+    final signale = ref.read(spielSignaleProvider);
     if (versteckt) {
       if (neu.offen.difference(alt.offen).isNotEmpty) {
         signale.geben(Signal.frage);
@@ -298,7 +309,7 @@ class _WacheState extends ConsumerState<_Wache> {
     _karten = neu;
     if (alt == null || alt.runde != neu.runde || team == null) return;
     final t = Texte.of(context);
-    final signale = ref.read(signalgeberProvider);
+    final signale = ref.read(spielSignaleProvider);
     if (neu.umzug && !alt.umzug) {
       signale.geben(Signal.hinweis);
       final name =
@@ -364,7 +375,7 @@ class _WacheState extends ConsumerState<_Wache> {
     _ende = neu;
     if (alt == null) return;
     final t = Texte.of(context);
-    final signale = ref.read(signalgeberProvider);
+    final signale = ref.read(spielSignaleProvider);
     final buehne = ref.read(buehneProvider);
     final frisch = neu.gefunden.difference(alt.gefunden);
     if (frisch.isNotEmpty) {
@@ -441,7 +452,7 @@ class _WacheState extends ConsumerState<_Wache> {
           ),
         );
     // Not only with the stage: that shows nothing in the background
-    ref.read(signalgeberProvider).geben(Signal.gefunden);
+    ref.read(spielSignaleProvider).geben(Signal.gefunden);
   }
 
   /// In the pocket only the vibration tells: zone set, edge close, outside. The words are in the view.
@@ -459,14 +470,39 @@ class _WacheState extends ConsumerState<_Wache> {
     final alt = _zone;
     _zone = neu;
     if (alt == null) return;
-    final signale = ref.read(signalgeberProvider);
+    final signale = ref.read(spielSignaleProvider);
+    if (alt.draussen && !neu.draussen) {
+      unawaited(_mitteilungen.entfernen(const [Thema.zone]));
+    }
     if (neu.draussen && !alt.draussen) {
       signale.geben(Signal.zoneVerlassen);
+      _zoneMitteilen();
     } else if (neu.rand && !alt.rand && !alt.draussen) {
-      signale.geben(Signal.hinweis);
+      // Only this phone knows: no notification tells it
+      if (_mitteilungen.vorn || _mitteilungen.an(Schalter.zone)) {
+        ref.read(signalgeberProvider).geben(Signal.hinweis);
+      }
     } else if (runde?['mitte'] != null && neu.mitte != alt.mitte) {
       signale.geben(Signal.hinweis);
     }
+  }
+
+  /// The located phone tells itself, also without network; the others of the team hear it from the server.
+  void _zoneMitteilen() {
+    if (_mitteilungen.vorn || !ref.read(ortungProvider).laeuft) return;
+    final t = Texte.of(context);
+    unawaited(
+      _mitteilungen.zeigen(
+        Mitteilung(
+          spiel: widget.spiel,
+          thema: Thema.zone,
+          titel: t.zoneVerlassenTitel,
+          text: t.zoneVerlassenText,
+          schalter: Schalter.zone,
+          leise: ref.read(signalEinstellungProvider).versteckt,
+        ),
+      ),
+    );
   }
 
   void _neu() {
@@ -499,7 +535,7 @@ class _WacheState extends ConsumerState<_Wache> {
 
   void _anzaehlen(SpielSicht sicht) {
     final t = Texte.of(context);
-    final signale = ref.read(signalgeberProvider);
+    final signale = ref.read(spielSignaleProvider);
     final team = teamsAus(sicht)
         .where((team) => team.id == sicht.runde?['team'])
         .firstOrNull;
@@ -545,7 +581,7 @@ class _WacheState extends ConsumerState<_Wache> {
     );
     final zahl = neu.team + neu.alle;
     if (_ungelesen case final alt? when zahl > alt) {
-      ref.read(signalgeberProvider).geben(Signal.hinweis);
+      ref.read(spielSignaleProvider).geben(Signal.hinweis);
     }
     _ungelesen = zahl;
   }

@@ -57,6 +57,7 @@ class EinstellungenSeite extends ConsumerWidget {
         Abschnitt(t.einstellungenSignale),
         ZeilenGruppe(
           zeilen: [
+            Zeile(t.mitteilungenTitel, onTap: () => zu('mitteilungen')),
             SchalterZeile(
               t.ton,
               an: signal.ton,

@@ -5,9 +5,11 @@ import 'dart:io';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:schnapp/gestaltung/signalgeber.dart';
 import 'package:schnapp/live/live_anbieter.dart';
 import 'package:schnapp/live/live_verbindung.dart';
 import 'package:schnapp/live/schnittstelle.g.dart';
+import 'package:schnapp/mitteilung/mitteilungen.dart';
 
 /// The part of Firebase this needs; replaced in tests.
 abstract interface class PushDienst {
@@ -15,6 +17,12 @@ abstract interface class PushDienst {
   Future<void> registrieren();
   Stream<String> get registriert;
   Future<void> abmelden();
+
+  /// Data of a message somebody tapped. Only on iPhones, where the system shows them by itself.
+  Stream<Map<String, dynamic>> get geoeffnet;
+
+  /// The same for the tap that started the app.
+  Future<Map<String, dynamic>?> startNachricht();
 }
 
 class const FirebasePush() implements PushDienst {
@@ -26,6 +34,14 @@ class const FirebasePush() implements PushDienst {
 
   @override
   Future<void> abmelden() => FirebaseMessaging.instance.unregister();
+
+  @override
+  Stream<Map<String, dynamic>> get geoeffnet =>
+      FirebaseMessaging.onMessageOpenedApp.map((n) => n.data);
+
+  @override
+  Future<Map<String, dynamic>?> startNachricht() async =>
+      (await FirebaseMessaging.instance.getInitialMessage())?.data;
 }
 
 /// Sends a request to the server and returns the status.
@@ -59,15 +75,39 @@ Future<int> serverAnfrage(
 }
 
 /// Tells the server which phone belongs to the account. The sign-in (BA-07) calls [anmelden] at every start
-/// and [abmelden] before signing out; asking for the permission belongs to the notifications (BA-16).
+/// and [abmelden] before signing out.
 class PushAnmeldung {
-  new({required this._dienst, required this._token, required this._anfrage});
+  new({
+    required this._dienst,
+    required this._token,
+    required this._anfrage,
+    this._einstellungen,
+  });
 
   final PushDienst _dienst;
   final TokenHolen _token;
   final Anfrage _anfrage;
   StreamSubscription<String>? _abo;
   String? _fid;
+
+  /// What the server has to know of the settings: kinds switched off, sound, vibration.
+  final Map<String, Object?> Function()? _einstellungen;
+
+  /// The server does not know the newest settings yet.
+  bool _offen = false;
+
+  Stream<Map<String, dynamic>> get geoeffnet => _dienst.geoeffnet;
+  Future<Map<String, dynamic>?> startNachricht() => _dienst.startNachricht();
+
+  /// The settings have changed.
+  Future<void> einstellungenMelden() async {
+    if (_fid case final fid? when _abo != null) await _melden(fid);
+  }
+
+  /// Once more what did not get through.
+  Future<void> nachmelden() async {
+    if (_offen) await einstellungenMelden();
+  }
 
   /// Never fails: without push the app still works, and the next start tries again.
   Future<void> anmelden() async {
@@ -81,14 +121,17 @@ class PushAnmeldung {
 
   Future<void> _melden(String fid) async {
     _fid = fid;
+    _offen = true;
     try {
       final status = await _anfrage('PUT', '/v1/geraet', {
         'fid': fid,
         'system': defaultTargetPlatform == TargetPlatform.iOS
             ? 'ios'
             : 'android',
+        ...?_einstellungen?.call(),
       }, await _token());
-      if (status >= 400) debugPrint('Push: status $status');
+      _offen = status >= 400;
+      if (_offen) debugPrint('Push: status $status');
     } on Object catch (fehler) {
       debugPrint('Push: ${fehler.runtimeType}');
     }
@@ -121,5 +164,16 @@ final pushProvider = Provider<PushAnmeldung>(
     dienst: const FirebasePush(),
     token: ref.watch(tokenProvider),
     anfrage: serverAnfrage,
+    einstellungen: () {
+      final klang = ref.read(signalEinstellungProvider);
+      return {
+        'aus': [
+          for (final s in ref.read(ausgeschalteteMitteilungenProvider)) s.name,
+        ],
+        'ton': klang.ton,
+        'vibration': klang.vibration,
+        'ton_im_versteck': klang.tonImVersteck,
+      };
+    },
   ),
 );

@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException
 from schnapp import chat
 from schnapp.ablage import Ablage, takten
 from schnapp.auth import Identities, Revocations, SigningKeys, TokenVerifier
+from schnapp.bote import Bote
 from schnapp.einladung import VERSUCHE_JE_MINUTE
 from schnapp.einladung import router as invitation_router
 from schnapp.errors import (
@@ -86,7 +87,7 @@ def create_app(
                     SigningKeys(client),
                     Revocations(client, settings.firebase_service_account),
                 )
-                app.state.push = Push(pool, client, settings.firebase_service_account)
+                app.state.push = Push(pool, client, settings.firebase_service_account, settings.push_off)
             await pool.open()
             app.state.pool = pool
             app.state.ablage = Ablage(pool, gebiet=Spielgebiet, karten_aus=settings.cards_off)
@@ -121,6 +122,7 @@ def create_app(
                 asyncio.create_task(app.state.testspiele.laufen()),
             ]
             if app.state.push is not None:
+                app.state.bote = Bote(app.state.ablage, app.state.push)
                 identities = Identities(client, settings.firebase_service_account)
                 app.state.loeschlink = Loeschlink(pool, identities, settings.firebase_service_account)
                 app.state.loescher = Loescher(
@@ -138,6 +140,8 @@ def create_app(
                 for aufgabe in aufgaben:
                     aufgabe.cancel()
                 await asyncio.gather(*aufgaben, return_exceptions=True)
+                if app.state.bote is not None:
+                    await app.state.bote.schliessen()
                 await pool.close()
 
     # No public API description: the only client is our own app.
@@ -145,6 +149,7 @@ def create_app(
     app.state.settings = settings
     app.state.verifier = None  # stays None until Firebase is configured: nobody can sign in
     app.state.push = None
+    app.state.bote = None
     app.state.loeschlink = None
     app.state.account_limiter = RateLimiter(settings.rate_per_account)
     app.state.suchlimit = RateLimiter(SUCHEN_JE_MINUTE)

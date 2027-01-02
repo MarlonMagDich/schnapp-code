@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:schnapp/gestaltung/signal.dart';
 import 'package:schnapp/gestaltung/signalgeber.dart';
+import 'package:schnapp/mitteilung/mitteilung.dart';
 
 import '../spiel/hilfe.dart';
 import '../spiel/runde_hilfe.dart';
@@ -196,7 +197,11 @@ void main() {
     await punkt(tester, u, 15, nord: 370);
     expect(motor, [Signal.hinweis]);
     await punkt(tester, u, 30, nord: 430);
-    expect(motor, [Signal.hinweis, Signal.zoneVerlassen]);
+    // Outside is told by the notification, which vibrates itself
+    final ausgabe = u.umgebung.ausgabe;
+    expect(motor, [Signal.hinweis]);
+    expect(ausgabe.verlauf, ['zeigen Ihr seid außerhalb eurer Zone']);
+    expect(ausgabe.gezeigt[Thema.zone]!.leise, isTrue);
     // The server says the same a little later: no second warning
     await u.aendere(tester, {
       'runde': {
@@ -204,10 +209,11 @@ void main() {
         'ausserhalb_seit_s': 2000,
       },
     });
-    expect(motor, hasLength(2));
+    expect(ausgabe.verlauf, hasLength(1));
     // Rough places change nothing
     await punkt(tester, u, 45, nord: 300, genau: 200);
-    expect(motor, hasLength(2));
+    expect(motor, hasLength(1));
+    expect(ausgabe.verlauf, hasLength(1));
     expect(u.lautsprecher.gehoert, isEmpty, reason: 'silent while hiding');
     await leben(tester, AppLifecycleState.inactive);
     await leben(tester, AppLifecycleState.resumed);

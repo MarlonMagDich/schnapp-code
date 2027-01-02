@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -11,6 +12,22 @@ import UIKit
   }
 
   private let sperre = Sperre()
+  private let antwort = Antwort()
+
+  /// Firebase hands on taps on push messages, but not what was written in them.
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    if response.notification.request.trigger is UNPushNotificationTrigger,
+      let text = response as? UNTextInputNotificationResponse
+    {
+      antwort.geschrieben(text.userText, zu: response.notification.request.content.userInfo)
+    }
+    super.userNotificationCenter(
+      center, didReceive: response, withCompletionHandler: completionHandler)
+  }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
@@ -18,6 +35,7 @@ import UIKit
       name: "schnapp/sperre",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     ).setStreamHandler(sperre)
+    antwort.verbinden(engineBridge.applicationRegistrar.messenger())
   }
 }
 
@@ -52,5 +70,35 @@ class Sperre: NSObject, FlutterStreamHandler {
     beobachter.forEach { NotificationCenter.default.removeObserver($0) }
     beobachter = []
     return nil
+  }
+}
+
+/// Text written in a notification, for `ausgabe.dart`: waits here until the app asks for it.
+class Antwort {
+  private var kanal: FlutterMethodChannel?
+  private var bereit = false
+  private var wartet: [String: Any]?
+
+  func verbinden(_ bote: FlutterBinaryMessenger) {
+    let kanal = FlutterMethodChannel(name: "schnapp/antwort", binaryMessenger: bote)
+    kanal.setMethodCallHandler { [weak self] ruf, ergebnis in
+      guard ruf.method == "abholen" else { return ergebnis(FlutterMethodNotImplemented) }
+      self?.bereit = true
+      ergebnis(self?.wartet)
+      self?.wartet = nil
+    }
+    self.kanal = kanal
+  }
+
+  func geschrieben(_ text: String, zu daten: [AnyHashable: Any]) {
+    let nachricht: [String: Any] = [
+      "text": text,
+      "daten": ["spiel": daten["spiel"] as? String ?? "", "nr": daten["nr"] as? String ?? ""],
+    ]
+    if bereit, let kanal {
+      kanal.invokeMethod("geschrieben", arguments: nachricht)
+    } else {
+      wartet = nachricht
+    }
   }
 }

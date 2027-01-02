@@ -44,8 +44,8 @@ def saeubern(roh: str) -> str:
 
 async def senden(
     ablage: Ablage, spiel: UUID, konto: str, kennung: UUID, text: str, zeit: datetime, *, team: bool
-) -> None:
-    """Under the lock of the game, so the numbers of a chat have one order."""
+) -> bool:
+    """Under the lock of the game, so the numbers of a chat have one order. False: it was there already."""
     async with ablage.sperre(spiel), ablage.pool.connection() as conn, conn.transaction():
         cursor = await conn.execute("SELECT status FROM games WHERE id = %s FOR UPDATE", (spiel,))
         status = await cursor.fetchone()
@@ -62,7 +62,7 @@ async def senden(
         if (da := await cursor.fetchone()) is not None:
             if da[0] != konto:
                 raise ApiError("eingabe_ungueltig")
-            return
+            return False
         if status[0] in ("beendet", "abgebrochen"):
             raise Abgelehnt("falsche_phase")
         chat = mitglied[0] if team else None
@@ -87,6 +87,7 @@ async def senden(
             " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (spiel, kennung, chat, konto, naechste, naechste, text, zeit, ablage.uhr()),
         )
+    return True
 
 
 async def lesen(
@@ -103,6 +104,20 @@ async def lesen(
     )
     felder = ("id", "team", "spieler", "nr", "stand", "text", "zeit")
     return [dict(zip(felder, (*z[:6], z[6].isoformat()), strict=True)) for z in await cursor.fetchall()]
+
+
+async def empfaenger(conn: AsyncConnection, spiel: UUID, konto: str, *, team: bool) -> list[UUID]:
+    """Who is told about a new message of this person: whoever may read it, without those who have blocked
+    them."""
+    cursor = await conn.execute(
+        "SELECT p.account_id FROM players p JOIN players ich ON ich.game_id = p.game_id"
+        " WHERE p.game_id = %s AND ich.account_id = %s AND p.left_at IS NULL"
+        " AND p.account_id <> ich.account_id"
+        " AND (NOT %s OR p.team_id = ich.team_id) AND NOT EXISTS (SELECT 1 FROM blocks b"
+        " WHERE b.account_id = p.account_id AND b.blocked_id = ich.account_id)",
+        (spiel, konto, team),
+    )
+    return [z[0] for z in await cursor.fetchall()]
 
 
 async def entfernen(

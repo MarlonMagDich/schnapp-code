@@ -1,0 +1,185 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:schnapp/gestaltung/signal.dart';
+import 'package:schnapp/gestaltung/signalgeber.dart';
+import 'package:schnapp/l10n/texte.dart';
+import 'package:schnapp/live/live_verbindung.dart';
+import 'package:schnapp/mitteilung/ausgabe.dart';
+import 'package:schnapp/mitteilung/mitteilung.dart';
+import 'package:schnapp/mitteilung/mitteilungen.dart';
+import 'package:schnapp/spiel/chat.dart';
+import 'package:schnapp/spiel/fragen.dart';
+import 'package:schnapp/spiel/spieluhr.dart';
+
+/// One reminder and when it is due, by the clock of the phone. In the past: it has come and still holds.
+typedef Erinnerung = ({Mitteilung was, DateTime wann});
+
+/// What the hiders have to be reminded of, worked out from the view; nothing while the clock stands.
+Map<int, Erinnerung> erinnerungen(
+  Texte t,
+  String spiel,
+  LiveStand stand, {
+  required DateTime jetzt,
+  required bool leise,
+}) {
+  final sicht = stand.sicht;
+  final runde = sicht?.runde;
+  final team = eigenesTeam(stand);
+  if (sicht == null || runde == null || team == null) return const {};
+  if (team != runde['team'] || sicht.stopps.isNotEmpty) return const {};
+  final uhr = Spieluhr.von(sicht);
+  if (!uhr.laeuft) return const {};
+
+  /// By the clock of the phone: [vorher] before the game clock shows [spielzeit]. Null: that is over.
+  DateTime? wann(Duration? spielzeit, Duration vorher) {
+    final ende = spielzeit == null ? null : uhr.wann(spielzeit);
+    if (ende == null) return null;
+    final noch = ende.difference(stand.jetzt());
+    if (noch <= Duration.zero) return null;
+    return jetzt.add((noch - vorher) ~/ stand.takt);
+  }
+
+  final plan = <int, Erinnerung>{};
+  void dazu(
+    int thema,
+    DateTime? wann,
+    String titel,
+    String text,
+    MitteilungsAktion aktion,
+  ) {
+    if (wann == null) return;
+    if (plan[thema] case final alt? when alt.wann.isBefore(wann)) return;
+    plan[thema] = (
+      wann: wann,
+      was: Mitteilung(
+        spiel: spiel,
+        thema: thema,
+        titel: titel,
+        text: text,
+        schalter: Schalter.zeit,
+        aktion: aktion,
+        leise: leise,
+      ),
+    );
+  }
+
+  if (sicht.phase == 'verstecken') {
+    dazu(
+      Thema.zeitVersteck,
+      wann(
+        Spieluhr.sekunden(runde['versteck_ende_s']),
+        const Duration(minutes: 5),
+      ),
+      t.zeitVersteckTitel,
+      t.zeitVersteckText,
+      MitteilungsAktion.oeffnen,
+    );
+  }
+  for (final f in offeneAus(runde).values) {
+    final foto = f.foto;
+    dazu(
+      Thema.zeitFrage,
+      wann(Spieluhr.sekunden(f.faellig), Duration(minutes: foto ? 2 : 1)),
+      foto ? t.zeitFotoTitel : t.zeitFrageTitel,
+      foto ? t.zeitFotoText : t.zeitFrageText,
+      foto ? MitteilungsAktion.foto : MitteilungsAktion.frage,
+    );
+  }
+  return plan;
+}
+
+/// Keeps the reminders planned on the phone in step with the game.
+class Erinnerungen {
+  new(this._ref) : _ausgabe = _ref.read(mitteilungsAusgabeProvider);
+
+  /// The clock of the phone is measured anew with every connection; less is no change.
+  static const _ungenau = Duration(seconds: 2);
+
+  final Ref _ref;
+  final Map<int, Erinnerung> _plan = {};
+  final Map<int, Timer> _wecker = {};
+  Future<void> _schlange = Future.value();
+
+  final MitteilungsAusgabe _ausgabe;
+  final Texte _t = lookupTexte(const Locale('de'));
+
+  void folgen(String spiel, LiveStand stand) {
+    final an = _ref.read(mitteilungenProvider).an(Schalter.zeit);
+    _angleichen(
+      an
+          ? erinnerungen(
+              _t,
+              spiel,
+              stand,
+              jetzt: DateTime.now(),
+              leise: _ref.read(signalEinstellungProvider).versteckt,
+            )
+          : const {},
+    );
+  }
+
+  /// The game is over or left.
+  void beenden() => _angleichen(const {});
+
+  void _angleichen(Map<int, Erinnerung> soll) {
+    for (final thema in Thema.geplant) {
+      final (alt, neu) = (_plan[thema], soll[thema]);
+      if (neu == null) {
+        // Also one that has come
+        if (_plan.remove(thema) != null) _reihen(() => _streichen(thema));
+      } else if (alt == null || !_gleich(alt, neu)) {
+        _plan[thema] = neu;
+        final klang = _ref.read(signalEinstellungProvider);
+        _reihen(() => _planen(thema, neu, klang));
+      }
+    }
+  }
+
+  static bool _gleich(Erinnerung a, Erinnerung b) =>
+      a.wann.difference(b.wann).abs() < _ungenau &&
+      a.was.text == b.was.text &&
+      (a.was.leise == b.was.leise || !b.wann.isAfter(DateTime.now()));
+
+  Future<void> _streichen(int thema) async {
+    _wecker.remove(thema)?.cancel();
+    await _ausgabe.entfernen([thema]);
+  }
+
+  Future<void> _planen(int thema, Erinnerung e, SignalEinstellung klang) async {
+    await _streichen(thema);
+    if (!e.wann.isAfter(DateTime.now())) return;
+    await _ausgabe.planen(_t, e.was, e.wann, klang);
+    if (await _ausgabe.genau()) return;
+    // Android may be minutes late without the permission: as long as the app runs, it is on time itself
+    _wecker[thema] = Timer(e.wann.difference(DateTime.now()), () {
+      _wecker.remove(thema);
+      _reihen(() async {
+        if (_plan[thema] != e) return;
+        await _ausgabe.entfernen([thema]);
+        await _ausgabe.zeigen(_t, e.was, klang);
+      });
+    });
+  }
+
+  /// One after the other, so that planning never overtakes taking away.
+  void _reihen(Future<void> Function() tun) {
+    _schlange = _schlange.then((_) => tun()).catchError((Object fehler) {
+      debugPrint('Reminder: ${fehler.runtimeType}');
+    });
+    unawaited(_schlange);
+  }
+
+  void schliessen() {
+    for (final w in _wecker.values) {
+      w.cancel();
+    }
+  }
+}
+
+final erinnerungenProvider = Provider<Erinnerungen>((ref) {
+  final e = Erinnerungen(ref);
+  ref.onDispose(e.schliessen);
+  return e;
+});

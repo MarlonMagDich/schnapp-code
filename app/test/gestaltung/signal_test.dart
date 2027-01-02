@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:schnapp/gestaltung/signal.dart';
 import 'package:schnapp/gestaltung/signalgeber.dart';
+import 'package:schnapp/mitteilung/ausgabe.dart';
 
 class _Protokoll implements Motor, Lautsprecher {
   final vibriert = <Signal>[];
@@ -91,7 +92,10 @@ void main() {
     final dateien = {
       for (final d in Directory('toene').listSync()) d.uri.pathSegments.last,
     };
-    expect(dateien, {for (final s in Signal.values) s.datei});
+    expect(dateien, {
+      for (final s in Signal.values) s.datei,
+      GeraeteAusgabe.stille,
+    });
   });
 
   group('signal giver', () {

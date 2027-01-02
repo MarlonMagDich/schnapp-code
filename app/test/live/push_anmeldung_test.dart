@@ -5,6 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:schnapp/live/push_anmeldung.dart';
 
 class FalscherDienst implements PushDienst {
+  @override
+  Stream<Map<String, dynamic>> get geoeffnet => const Stream.empty();
+  @override
+  Future<Map<String, dynamic>?> startNachricht() async => null;
   final StreamController<String> ids = StreamController.broadcast();
   bool kaputt = false;
   bool abgemeldet = false;
@@ -52,6 +56,34 @@ void main() {
     expect(anfragen.map((a) => a.$3['fid']), ['g1', 'g2']);
     expect((anfragen.first.$1, anfragen.first.$2), ('PUT', '/v1/geraet'));
     expect(anfragen.first.$3['system'], 'ios');
+  });
+
+  test('new settings are told, later if there is no network now', () async {
+    var aus = <String>[];
+    push = PushAnmeldung(
+      dienst: dienst,
+      token: ({erneuern = false}) async => 't',
+      anfrage: (methode, pfad, inhalt, token) async {
+        if (!netz) throw StateError('no network');
+        anfragen.add((methode, pfad, inhalt));
+        return 204;
+      },
+      einstellungen: () => {'aus': aus},
+    );
+    await push.einstellungenMelden();
+    expect(anfragen, isEmpty, reason: 'this phone is not signed in yet');
+    await push.anmelden();
+    await pumpEventQueue();
+    netz = false;
+    aus = ['chat'];
+    await push.einstellungenMelden();
+    netz = true;
+    await push.nachmelden();
+    await push.nachmelden();
+    expect(anfragen.map((a) => a.$3['aus']), [
+      <String>[],
+      ['chat'],
+    ]);
   });
 
   test('no Google services or no network: no error', () async {

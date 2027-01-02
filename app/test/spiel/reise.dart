@@ -18,6 +18,7 @@ import 'package:schnapp/konto/anmeldung.dart';
 import 'package:schnapp/live/live_anbieter.dart';
 import 'package:schnapp/live/push_anmeldung.dart';
 import 'package:schnapp/live/speicher.dart';
+import 'package:schnapp/mitteilung/mitteilungen.dart';
 import 'package:schnapp/prototyp/geraet.dart';
 import 'package:schnapp/spiel/fluch_teile.dart';
 
@@ -52,6 +53,7 @@ Widget reiseApp({
     ),
     speicherProvider.overrideWithValue(speicher),
     motorProvider.overrideWithValue(StillerMotor()),
+    mitteilungsAusgabeProvider.overrideWithValue(FalscheAusgabe()),
     lautsprecherProvider.overrideWithValue(lautsprecher),
     versionProvider.overrideWith((_) async => '1.2.3 (45)'),
     pushProvider.overrideWithValue(

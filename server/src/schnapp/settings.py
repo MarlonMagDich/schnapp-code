@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from schnapp.mitteilungen import IMMER, SCHALTER
 from schnapp.spiel.karten import KARTEN, ZEIT
 
 
@@ -31,6 +32,7 @@ class Settings:
     rate_per_account: int = 240
     min_free_disk_mb: int = 500
     cards_off: frozenset[str] = frozenset()  # kinds of cards nobody draws or plays any more
+    push_off: frozenset[str] = frozenset()  # kinds of notifications nobody gets any more
     # Services of others, exchangeable without a new app. None: switched off (`aus`)
     place_search_url: str | None = "https://nominatim.openstreetmap.org"
     overpass_urls: tuple[str, ...] = (
@@ -89,6 +91,9 @@ class Settings:
             raise SettingsError(f"SCHNAPP_CARDS_OFF: unknown card {', '.join(sorted(unknown))}")
         if not any(k.sorte == ZEIT and k.art not in cards_off for k in KARTEN.values()):
             raise SettingsError("SCHNAPP_CARDS_OFF must leave a time bonus in the deck")
+        push_off = frozenset(k.strip() for k in (text("PUSH_OFF") or "").split(",") if k.strip())
+        if unknown := push_off - (SCHALTER.keys() - {IMMER}):
+            raise SettingsError(f"SCHNAPP_PUSH_OFF: unknown or never off: {', '.join(sorted(unknown))}")
         account = None
         if (encoded := text("FIREBASE_SERVICE_ACCOUNT")) is not None:
             try:
@@ -113,6 +118,7 @@ class Settings:
             rate_per_account=number("RATE_PER_ACCOUNT", cls.rate_per_account),
             min_free_disk_mb=number("MIN_FREE_DISK_MB", cls.min_free_disk_mb),
             cards_off=cards_off,
+            push_off=push_off,
             place_search_url=next(iter(addresses("PLACE_SEARCH_URL", (cls.place_search_url,))), None),
             overpass_urls=addresses("OVERPASS_URLS", cls.overpass_urls),
             timetable_url=next(iter(addresses("TIMETABLE_URL", (cls.timetable_url,))), None),

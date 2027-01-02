@@ -51,6 +51,8 @@ class Ablage:
         self._sperren: WeakValueDictionary[UUID, asyncio.Lock] = WeakValueDictionary()
         # Told about stored events, in their order and before the next action of the same game
         self.beobachter: Callable[[UUID, list[Ereignis]], None] | None = None
+        # The same with the state after them, for the notifications; only looks at it and never waits
+        self.melder: Callable[[UUID, zs.Zustand, list[Ereignis]], None] | None = None
         # Reachable areas of a game, and who has to forget what belongs only to a round that is over
         self.fahrplan: Callable[[UUID], Fahrplan] | None = None
         self.nach_runde: list[Callable[[UUID], None]] = []
@@ -181,6 +183,8 @@ class Ablage:
                 vergessen(spiel_id)
         if neu and self.beobachter is not None:
             self.beobachter(spiel_id, neu)
+        if neu and self.melder is not None:
+            self.melder(spiel_id, spiel.z, neu)
         if abgelehnt is not None:
             raise abgelehnt
         return neu

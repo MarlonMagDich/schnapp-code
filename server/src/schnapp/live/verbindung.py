@@ -246,7 +246,7 @@ class _Sitzung:
             return await self._quittung(str(n.id), "zu_viele_anfragen", endgueltig=False)
         ablage, an_team = self.zentrale.ablage, daten["an"] == "team"
         try:
-            await asyncio.shield(
+            neu = await asyncio.shield(
                 chat.senden(ablage, self.v.spiel, self.v.konto, n.id, daten["text"], zeit, team=an_team)
             )
         except (Abgelehnt, ApiError) as grund:
@@ -257,6 +257,8 @@ class _Sitzung:
             log.error("chat %s", describe(fehler))
             return await self._quittung(str(n.id), "serverfehler", endgueltig=False)
         self.zentrale.neue_nachricht(self.v.spiel)
+        if neu and self.app.bote is not None:
+            self.app.bote.neue_nachricht(self.v.spiel, self.v.konto, team=an_team)
         await self._quittung(str(n.id))
 
     async def _quittung(self, kennung: str, code: str | None = None, *, endgueltig: bool = True) -> None:

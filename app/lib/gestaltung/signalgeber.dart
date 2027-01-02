@@ -15,8 +15,9 @@ final signalEinstellungProvider =
 /// Stays on this phone, except `versteckt`: that belongs to the running game.
 class SignalEinstellungen extends Notifier<SignalEinstellung> {
   @override
-  SignalEinstellung build() {
-    final merker = ref.watch(merkerProvider);
+  SignalEinstellung build() => lesen(ref.watch(merkerProvider));
+
+  static SignalEinstellung lesen(Merker merker) {
     const vorgabe = SignalEinstellung();
     bool an(String name, {required bool sonst}) => switch (merker.lesen(name)) {
       null => sonst,

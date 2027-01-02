@@ -12,6 +12,7 @@ import 'package:schnapp/gestaltung/masse.dart';
 import 'package:schnapp/l10n/texte.dart';
 import 'package:schnapp/live/live_verbindung.dart';
 import 'package:schnapp/live/schnittstelle.g.dart';
+import 'package:schnapp/mitteilung/antippen.dart';
 import 'package:schnapp/spiel/foto.dart';
 import 'package:schnapp/spiel/fragen.dart';
 import 'package:schnapp/spiel/melden.dart';
@@ -196,7 +197,18 @@ class _FotoKnopfState extends ConsumerState<FotoKnopf> {
   @override
   void initState() {
     super.initState();
-    unawaited(_nachNeustart());
+    unawaited(_nachNeustart().then((_) => _gewuenscht()));
+  }
+
+  /// „Foto aufnehmen“ was tapped in a notification. A curse that wants a photo is no question.
+  void _gewuenscht() {
+    if (!mounted || widget.gesperrt || _kamera || widget.adresse.fluch) return;
+    if (ref.read(fotoWunschProvider) != widget.adresse.spiel) return;
+    ref.read(fotoWunschProvider.notifier).erledigt();
+    final schon = ref
+        .read(fotoAusgangProvider)
+        .any((f) => f.abgelehnt == null && f.frage.gleich(widget.adresse));
+    if (!schon) unawaited(_aufnehmen());
   }
 
   Future<void> _nachNeustart() async {
@@ -266,6 +278,7 @@ class _FotoKnopfState extends ConsumerState<FotoKnopf> {
   @override
   Widget build(BuildContext context) {
     final t = Texte.of(context);
+    ref.listen(fotoWunschProvider, (_, _) => _gewuenscht());
     final unterwegs = ref
         .watch(fotoAusgangProvider)
         .any((f) => f.abgelehnt == null && f.frage.gleich(widget.adresse));

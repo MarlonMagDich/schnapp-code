@@ -4,6 +4,7 @@ import 'package:schnapp/app/testfassung.dart';
 import 'package:schnapp/einstellungen/blockiert_seite.dart';
 import 'package:schnapp/einstellungen/einstellungen_seite.dart';
 import 'package:schnapp/einstellungen/konto_loeschen_seite.dart';
+import 'package:schnapp/einstellungen/mitteilungen_seite.dart';
 import 'package:schnapp/einstellungen/wege_seite.dart';
 import 'package:schnapp/galerie/galerie_seite.dart';
 import 'package:schnapp/karte/karten_test_seite.dart';
@@ -166,6 +167,10 @@ GoRouter wege({
           builder: (_, _) => const ProfilSeite(aendern: true),
         ),
         GoRoute(path: 'blockiert', builder: (_, _) => const BlockiertSeite()),
+        GoRoute(
+          path: 'mitteilungen',
+          builder: (_, _) => const MitteilungenSeite(),
+        ),
         GoRoute(path: 'wege', builder: (_, _) => const WegeSeite()),
         GoRoute(
           path: 'konto-loeschen',
