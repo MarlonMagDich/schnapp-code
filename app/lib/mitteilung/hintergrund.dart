@@ -26,7 +26,8 @@ Future<void> pushImHintergrund(RemoteMessage nachricht) async {
 }
 
 /// Takes away what is out of date and, on Android, shows the new one; an iPhone has done that itself. Messages
-/// may arrive in the wrong order: for every subject only what is newer than the last one counts.
+/// may arrive in the wrong order and at the same time as the app opens: for every subject only what is newer than
+/// the last one counts, and nobody else comes between looking that up and the notification.
 @visibleForTesting
 Future<void> verarbeiten(
   Map<String, dynamic> daten,
@@ -39,21 +40,29 @@ Future<void> verarbeiten(
   final spiel = '${daten['spiel']}';
   final folge = Mitteilung.folge(daten);
   await ausgabe.einrichten(t, klang);
-  final weg = await buch.offen(spiel, Mitteilung.ueberholt(daten), folge);
-  await ausgabe.entfernen(weg);
-  await buch.angewandt(spiel, weg, folge);
-  final m = Mitteilung.von(daten);
-  if (m == null) return;
-  final ereignis = MitteilungsBuch.ereignis(daten);
-  if (defaultTargetPlatform == TargetPlatform.android) {
-    if ((await buch.offen(spiel, [m.thema], folge)).isEmpty) return;
-    await buch.angewandt(spiel, [m.thema], folge);
-    if (AusgeschalteteMitteilungen.lesen(merker).contains(m.schalter)) return;
-    // The app has told it itself, and the message comes late
-    if (ereignis != null && await buch.kennt(ereignis)) return;
-    await ausgabe.zeigen(t, m, klang);
-  } else {
-    await buch.angewandt(spiel, [m.thema], folge);
-  }
-  if (ereignis != null) await buch.gesagt(ereignis);
+  await buch.allein(() async {
+    final weg = await buch.offen(spiel, Mitteilung.ueberholt(daten), folge);
+    await ausgabe.entfernen(weg);
+    await buch.angewandt(spiel, weg, folge);
+    final m = Mitteilung.von(daten);
+    if (m == null) return;
+    final ereignisse = MitteilungsBuch.ereignisse(daten);
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      if ((await buch.offen(spiel, [m.thema], folge)).isEmpty) return;
+      await buch.angewandt(spiel, [m.thema], folge);
+      if (AusgeschalteteMitteilungen.lesen(merker).contains(m.schalter)) return;
+      // The app has told it itself, and the message comes late
+      var neu = ereignisse.isEmpty;
+      for (final e in ereignisse) {
+        neu = neu || !await buch.kennt(e);
+      }
+      if (!neu) return;
+      await ausgabe.zeigen(t, m, klang);
+    } else {
+      await buch.angewandt(spiel, [m.thema], folge);
+    }
+    for (final e in ereignisse) {
+      await buch.gesagt(e);
+    }
+  });
 }

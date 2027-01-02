@@ -35,6 +35,9 @@ abstract final class Dauer {
   /// Frame times arrive in bundles (bildzeit.dart).
   static const messNachlauf = Duration(milliseconds: 1100);
 
+  /// No motion: how often somebody waiting for the lock of the notifications looks again (`Tuer`).
+  static const tuerTakt = Duration(milliseconds: 20);
+
   /// Upper limit for a single effect, whatever a view asks for.
   static const auftrittMax = Duration(milliseconds: 3000);
 }

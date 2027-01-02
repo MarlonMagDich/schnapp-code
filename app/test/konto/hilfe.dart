@@ -256,6 +256,29 @@ class FluechtigeBuchAblage implements BuchAblage {
   Future<void> vergessen(String name) async => werte.remove(name);
   @override
   Future<Set<String>> namen() async => werte.keys.toSet();
+
+  bool _zu = false;
+  final List<Completer<void>> _wartende = [];
+
+  /// Without a chain of futures: those of a widget test stand still while real time runs.
+  @override
+  Future<T> allein<T>(Future<T> Function() tun) async {
+    if (_zu) {
+      final dran = Completer<void>();
+      _wartende.add(dran);
+      await dran.future;
+    }
+    _zu = true;
+    try {
+      return await tun();
+    } finally {
+      if (_wartende.isEmpty) {
+        _zu = false;
+      } else {
+        _wartende.removeAt(0).complete();
+      }
+    }
+  }
 }
 
 /// Everything around the account replaced.

@@ -4,6 +4,7 @@ import json
 import re
 from collections import Counter, defaultdict
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta, timezone
 from functools import cache
 from itertools import groupby
 from pathlib import Path
@@ -221,3 +222,41 @@ def test_app_knows_the_subject_of_every_event():
                         gesehen.setdefault(e.art, set()).add(m.THEMEN[thema])
     assert all(len(t) == 1 and app[a] in t for a, t in gesehen.items())
     assert set(app) == {a for a, f in m.FOLGEN.items() if f.art is not m.Folge.art}
+
+
+def test_one_message_names_every_event_it_tells():
+    """Only those of the kind it shows: the app still has to tell the others."""
+    jetzt = datetime(2027, 6, 1, tzinfo=UTC)
+    eins, zwei, drei = (
+        zs.Ereignis(seq=n, art="x", zeit=jetzt, empfangen=jetzt + timedelta(seconds=n), wirksam=jetzt)
+        for n in (1, 2, 3)
+    )
+    p = m.Post()
+    p.dazu("frage", eins)
+    p.dazu("frage", zwei)
+    assert p.zusatz("frage").marke == f"{m.marke(eins)},{m.marke(zwei)}"
+    neu = m.Post()
+    neu.dazu("frage_foto", drei)
+    p.danach(neu)
+    assert p.zusatz("frage_foto").marke == m.marke(drei)
+    # A weaker kind does not take the place, so nobody has told it
+    p = m.Post()
+    p.dazu("notfall", eins)
+    p.dazu("notfall_vorbei", zwei)
+    assert p.zusatz("notfall").marke == m.marke(eins)
+
+
+def test_names_and_order_outlive_a_restart(monkeypatch):
+    jetzt = datetime(2027, 6, 1, 10, tzinfo=UTC)
+    e = zs.Ereignis(seq=7, art="x", zeit=jetzt, empfangen=jetzt)
+    monkeypatch.setattr(m, "_schluessel", b"random")
+    zufall = m.marke(e)
+    m.marken_ableiten("secret")
+    vorher = m.marke(e), m.folge(e)
+    monkeypatch.setattr(m, "_schluessel", b"another start")
+    m.marken_ableiten("secret")
+    # As read from the database: the same moment in another time zone
+    gelesen = replace(e, empfangen=jetzt.astimezone(timezone(timedelta(hours=2))))
+    assert (m.marke(gelesen), m.folge(gelesen)) == vorher
+    m.marken_ableiten("other secret")
+    assert len({zufall, vorher[0], m.marke(e)}) == 3

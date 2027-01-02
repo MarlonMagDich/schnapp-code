@@ -173,12 +173,12 @@ class _Sitzung:
                 await self.leitung.senden("ereignisse", liste=liste)
             if not self.strom.dabei(self.v.konto):
                 raise ApiError("nicht_dabei")
-            sicht = self.strom.sicht(self.v.konto)
+            sicht, folge = self.strom.sicht(self.v.konto), self.strom.folge(self.v.konto)
             felder = {k: w for k, w in sicht.items() if k not in self.v.gesehen or self.v.gesehen[k] != w}
             felder |= {k: None for k in self.v.gesehen if k not in sicht}
             self.v.gesehen = sicht
             if felder or voll:
-                await self.leitung.senden("sicht", voll=voll, felder=felder)
+                await self.leitung.senden("sicht", voll=voll, felder=felder, folge=folge)
                 voll = False
             await self._chat()
 

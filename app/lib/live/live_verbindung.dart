@@ -10,6 +10,9 @@ import 'package:schnapp/live/speicher.dart';
 
 enum Netz { verbindet, verbunden, offline, beendet }
 
+/// Something that happened: kind, name and what the server tells about it.
+typedef Neues = ({String art, String marke, Map<String, dynamic> daten});
+
 /// What the views need to know about the connection and the game.
 @immutable
 class LiveStand {
@@ -23,6 +26,8 @@ class LiveStand {
     this.takt = 1,
     this.gemessen,
     this.neues = const [],
+    this.nachgeholt = false,
+    this.folge,
   });
 
   final Netz netz;
@@ -30,8 +35,14 @@ class LiveStand {
   /// The last known view, also without network.
   final SpielSicht? sicht;
 
-  /// The events between the view before and [sicht], oldest first: kind and name.
-  final List<(String, String)> neues;
+  /// The events between the view before and [sicht], oldest first.
+  final List<Neues> neues;
+
+  /// [sicht] is the first one of a connection: [neues] may have happened long ago.
+  final bool nachgeholt;
+
+  /// How new [sicht] is, in the same order as the push messages (`MitteilungsBuch`).
+  final int? folge;
   final String? konto;
 
   /// Why there will be no further attempt, with the German text of the server.
@@ -61,9 +72,13 @@ class LiveStand {
     Duration? versatz,
     int? takt,
     DateTime? gemessen,
-    List<(String, String)>? neues,
+    List<Neues>? neues,
+    bool? nachgeholt,
+    int? folge,
   }) => LiveStand(
     neues: neues ?? this.neues,
+    nachgeholt: nachgeholt ?? this.nachgeholt,
+    folge: folge ?? this.folge,
     netz: netz ?? this.netz,
     sicht: sicht ?? this.sicht,
     konto: konto ?? this.konto,
@@ -93,6 +108,7 @@ class LiveVerbindung {
   static const _laengstePause = Duration(seconds: 30);
   static const _nachsicht = Duration(seconds: 3);
   static const _serverfehlerHoechstens = 5;
+  static const _folge = 'folge';
 
   final String spiel;
   final Speicher _speicher;
@@ -116,7 +132,7 @@ class LiveVerbindung {
   Map<String, dynamic> _sicht = {};
 
   /// Arrived since the last view.
-  final List<(String, String)> _neues = [];
+  final List<Neues> _neues = [];
   Timer? _offlineBald;
   bool _pumpt = false;
   bool _zu = false;
@@ -128,7 +144,13 @@ class LiveVerbindung {
     final alt = await _speicher.stand(spiel);
     if (alt?.sicht case final String sicht) {
       _sicht = jsonDecode(sicht) as Map<String, dynamic>;
-      _setzen(_stand.value.mit(sicht: SpielSicht(_sicht), konto: alt!.konto));
+      _setzen(
+        _stand.value.mit(
+          sicht: SpielSicht(_sicht),
+          konto: alt!.konto,
+          folge: _sicht[_folge] as int?,
+        ),
+      );
     }
     var fehlversuche = 0;
     while (!_zu) {
@@ -289,11 +311,21 @@ class LiveVerbindung {
               final String art,
               final String marke,
             ))
-              (art, marke),
+              (
+                art: art,
+                marke: marke,
+                daten: (e['daten'] as Map?)?.cast() ?? const {},
+              ),
         ]);
       case 'sicht':
         final felder = (n['felder'] as Map).cast<String, dynamic>();
-        _sicht = n['voll'] as bool ? felder : {..._sicht, ...felder};
+        final voll = n['voll'] as bool;
+        _sicht = {
+          if (!voll) ..._sicht,
+          ...felder,
+          // Kept with the view on the phone
+          _folge: ?n['folge'],
+        };
         await _speicher.sichtMerken(spiel, _sicht);
         _offlineBald?.cancel();
         _offlineBald = null;
@@ -302,6 +334,8 @@ class LiveVerbindung {
             netz: Netz.verbunden,
             sicht: SpielSicht(_sicht),
             neues: [..._neues],
+            nachgeholt: voll,
+            folge: _sicht[_folge] as int?,
           ),
         );
         _neues.clear();

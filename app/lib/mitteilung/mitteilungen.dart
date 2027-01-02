@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:schnapp/app/merker.dart';
@@ -46,6 +47,9 @@ final mitteilungenProvider = Provider<Mitteilungen>((ref) {
   return mitteilungen;
 });
 
+/// Events whose messages have not arrived yet.
+typedef _Warten = ({Set<String> offen, Completer<void> fertig});
+
 /// Decides who speaks, so that nothing is heard twice: in front the app, otherwise the notification.
 class Mitteilungen {
   new(this._ref) {
@@ -59,6 +63,18 @@ class Mitteilungen {
   final List<Getippt> _wartend = [];
 
   bool _vorn = true;
+
+  /// So long the app waits for a message under way before it speaks itself.
+  static const _geduld = Duration(seconds: 2);
+
+  /// So long after a new connection its events count as caught up on.
+  static const _nachholen = Duration(seconds: 2);
+  DateTime _nachholenBis = DateTime(0);
+
+  final List<_Warten> _wartende = [];
+
+  /// Names of events whose message came while the app was in front.
+  final Set<String> _angekommen = {};
 
   /// What an iPhone has shown by itself is being written down, then cleared.
   Future<void> _abgleich = Future.value();
@@ -78,18 +94,26 @@ class Mitteilungen {
   /// in the background as well as it can.
   bool get sprechen => _erlaubt && !_vorn;
 
+  /// What the live connection tells next may have happened before it was there.
+  void nachholen() => _nachholenBis = DateTime.now().add(_nachholen);
+
   /// Whether the app has to tell these events: true unless notifications have told all of them. From then on
   /// they count as told, so that a late message does not repeat them.
   Future<bool> nochZuSagen(List<Ereignis> ereignisse) async {
+    // Read now: later it is about other events
+    final nachgeholt = DateTime.now().isBefore(_nachholenBis);
     var neu = false;
     try {
       await _abgleich;
-      for (final e in ereignisse) {
-        // Without the permission nobody has seen the notification
-        if (_erlaubt && await _buch.kennt(e)) continue;
-        neu = true;
-        await _buch.gesagt(e);
-      }
+      if (nachgeholt && !await _systemSchweigt(ereignisse)) return false;
+      await _buch.allein(() async {
+        for (final e in ereignisse) {
+          // Without the permission nobody has seen the notification
+          if (_erlaubt && await _buch.kennt(e)) continue;
+          neu = true;
+          await _buch.gesagt(e);
+        }
+      });
     } on Object catch (fehler) {
       debugPrint('Notifications: ${fehler.runtimeType}');
       return true;
@@ -97,16 +121,55 @@ class Mitteilungen {
     return neu;
   }
 
+  /// An iPhone shows a message by itself as soon as the app is not in front, and nobody can hold it back. So
+  /// what happened while there was no connection waits for its message, which may still be under way: here, in
+  /// front, it arrives silently and the app speaks. False: the app has been left meanwhile, the system tells it.
+  Future<bool> _systemSchweigt(List<Ereignis> ereignisse) async {
+    if (defaultTargetPlatform != TargetPlatform.iOS || !_erlaubt) return true;
+    final offen = <String>{};
+    for (final e in ereignisse) {
+      if (!await _buch.kennt(e) && !_angekommen.contains(e.marke)) {
+        offen.add(e.marke);
+      }
+    }
+    if (offen.isEmpty) return true;
+    if (!_vorn) return false;
+    final warten = (offen: offen, fertig: Completer<void>());
+    _wartende.add(warten);
+    final frist = Timer(_geduld, () => _fertig(warten));
+    await warten.fertig.future;
+    frist.cancel();
+    return _vorn;
+  }
+
+  void _fertig(_Warten w) {
+    if (_wartende.remove(w)) w.fertig.complete();
+  }
+
+  /// A message that arrives while the app is in front; the system does not show it.
+  void _vonVorn(Map<String, dynamic> daten) {
+    unawaited(_sicher(() => _buch.gesehen(daten)));
+    final marken = MitteilungsBuch.ereignisse(daten).map((e) => e.marke);
+    _angekommen.addAll(marken);
+    for (final w in [..._wartende]) {
+      w.offen.removeAll(marken);
+      if (w.offen.isEmpty) _fertig(w);
+    }
+  }
+
   /// The app is in front: clears what is shown, after writing down what it was about.
   void _aufraeumen() => _abgleich = _sicher(() async {
-    for (final daten in await _ausgabe.gezeigtePushs()) {
+    final gezeigt = await _ausgabe.gezeigtePushs();
+    for (final daten in gezeigt) {
       await _merken(daten);
     }
   }).then((_) => _sicher(() => _ausgabe.entfernen(Thema.gesendet)));
 
-  Future<void> _merken(Map<String, dynamic> daten) async {
-    if (MitteilungsBuch.ereignis(daten) case final e?) await _buch.gesagt(e);
-  }
+  Future<void> _merken(Map<String, dynamic> daten) => _buch.allein(() async {
+    for (final e in MitteilungsBuch.ereignisse(daten)) {
+      await _buch.gesagt(e);
+    }
+  });
 
   /// Once, when the app starts.
   Future<void> starten() async {
@@ -122,11 +185,7 @@ class Mitteilungen {
     final push = _ref.read(pushProvider);
     _abos
       ..add(push.geoeffnet.listen(_vonPush))
-      ..add(
-        push.vorn.listen(
-          (daten) => unawaited(_sicher(() => _buch.gesehen(daten))),
-        ),
-      );
+      ..add(push.vorn.listen(_vonVorn));
     await _sicher(
       () => _ausgabe.einrichten(
         _t,
@@ -150,7 +209,10 @@ class Mitteilungen {
         zustand == AppLifecycleState.inactive;
     if (vorn == _vorn) return;
     _vorn = vorn;
-    if (!vorn) return;
+    if (!vorn) {
+      [..._wartende].forEach(_fertig);
+      return;
+    }
     _aufraeumen();
     unawaited(_ref.read(mitteilungsErlaubnisProvider.notifier).neuLesen());
     unawaited(_ref.read(pushProvider).nachmelden());
@@ -207,6 +269,7 @@ class Mitteilungen {
 
   void schliessen() {
     _leben.dispose();
+    [..._wartende].forEach(_fertig);
     for (final abo in _abos) {
       unawaited(abo.cancel());
     }

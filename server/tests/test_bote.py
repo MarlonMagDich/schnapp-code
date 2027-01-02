@@ -4,10 +4,12 @@ import asyncio
 
 import psycopg
 import pytest
+from livehilfe import Handy, server
 from spielhilfe import HIER
 from test_live import firebase, gruppe, settings  # noqa: F401  (fixtures)
 
 from schnapp import bote as b
+from schnapp import mitteilungen
 
 
 async def warten(bedingung, frist=5):
@@ -126,3 +128,38 @@ async def test_only_the_alarm_sounds_in_the_hiding_place(gruppe, post, firebase)
     daten = {d["art"]: d for p in firebase.pushes if "art" in (d := p["message"]["data"])}
     assert daten["notfall"]["alarm"] == "1" and "alarm" not in daten["chat_alle"]
     assert daten["chat_alle"]["leise"] == "1"
+
+
+async def test_view_and_message_share_one_order(gruppe, post, firebase):  # noqa: F811
+    """The phone must see whether a view is older than a message that takes reminders away."""
+    await gruppe.starten()
+    assert (await gruppe.a.tue("pausieren"))["ok"]
+    await warten(lambda: post("b") and post("b")[-1][0] == "pause")
+    await gruppe.b.bis(lambda: any(e["art"] == "pause_begonnen" for e in gruppe.b.liste))
+    await gruppe.b.bis(lambda: gruppe.b.roh[-1]["art"] == "sicht")
+    daten = [p["message"]["data"] for p in firebase.pushes if p["message"]["fid"] == "b"]
+    sichten = [n["folge"] for n in gruppe.b.roh if n["art"] == "sicht"]
+    assert sichten[-1] == int(daten[-1]["folge"])
+    assert sichten == sorted(sichten) and sichten[-2] < sichten[-1]
+
+
+async def test_hidden_event_does_not_show_in_the_order(gruppe):  # noqa: F811
+    await gruppe.starten()
+    strom = gruppe.app.state.zentrale._tische[gruppe.spiel].strom
+    a, b_ = (str(gruppe.konten[x]) for x in "ab")
+    vorher = strom.folge(a), strom.folge(b_)
+    assert (await gruppe.a.tue("hier_verstecken", ort=HIER | {"genauigkeit_m": 5}))["ok"]
+    await gruppe.a.bis(lambda: any(e["art"] == "mitte_gesetzt" for e in gruppe.a.liste))
+    assert strom.folge(a) > vorher[0] and strom.folge(b_) == vorher[1]
+
+
+async def test_replay_after_a_restart_has_the_same_names(gruppe, post, firebase, monkeypatch):  # noqa: F811
+    await gruppe.starten()
+    assert (await gruppe.a.tue("pausieren"))["ok"]
+    await warten(lambda: post("b") and post("b")[-1][0] == "pause")
+    gesendet = {p["message"]["data"].get("marke") for p in firebase.pushes} - {None}
+    monkeypatch.setattr(mitteilungen, "_schluessel", b"random of the new process")
+    async with server(gruppe.app.state.settings, firebase) as neu:
+        b_ = await Handy(neu, gruppe.b.token, gruppe.spiel).verbinden()
+        assert gesendet and gesendet <= {e["marke"] for e in b_.liste}
+        await b_.trennen()

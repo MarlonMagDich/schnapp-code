@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from schnapp.live import sichtbar
-from schnapp.mitteilungen import marke
+from schnapp.mitteilungen import folge, marke
 from schnapp.spiel.zustand import Ereignis, Zustand
 
 
@@ -20,6 +20,7 @@ class Strom:
     def __init__(self, karten_aus: frozenset[str] = frozenset()) -> None:
         self.z, self._karten_aus = Zustand(), karten_aus
         self._nachrichten: dict[str, list[dict[str, Any]]] = {}
+        self._folgen: dict[str, int] = {}
         self._sichten: dict[str | None, dict[str, Any]] = {}
 
     def anwenden(self, e: Ereignis) -> None:
@@ -37,12 +38,17 @@ class Strom:
                 gefiltert[spieler.team] = None if n is None else {**n, "marke": marke(e)}
             if (n := gefiltert[spieler.team]) is not None:
                 self._nachrichten.setdefault(wer, []).append(n)
+                self._folgen[wer] = folge(e)
 
     def dabei(self, wer: str) -> bool:
         return self.z.dabei(wer)
 
     def zahl(self, wer: str) -> int:
         return len(self._nachrichten.get(wer, ()))
+
+    def folge(self, wer: str) -> int:
+        """How new the view is, by the last event this person may see: a later hidden one must not show."""
+        return self._folgen.get(wer, 0)
 
     def ab(self, wer: str, nr: int, hoechstens: int) -> list[dict[str, Any]]:
         """Messages after number `nr`."""

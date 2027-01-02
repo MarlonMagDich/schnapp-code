@@ -261,7 +261,7 @@ NACHRICHTEN_DES_SERVERS: dict[str, dict[str, str]] = {
         "takt": "int",
     },
     "ereignisse": {"liste": "List<Ereignis>"},
-    "sicht": {"voll": "bool", "felder": "Map<String, dynamic>"},
+    "sicht": {"voll": "bool", "felder": "Map<String, dynamic>", "folge": "int"},
     "chat": {"liste": "List<Nachricht>"},
     "quittung": {
         "id": "String",

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from hashlib import blake2b, sha256
 from pathlib import Path
 from secrets import token_bytes
@@ -81,19 +82,33 @@ class Art:
 class Zusatz:
     """What a phone needs to put a message in its place; it says nothing about the game."""
 
-    folge: int = 0  # grows with every message of the server: an older one never undoes a newer one
-    marke: str = ""  # the event or chat message it is about, as in the live connection (`marke`)
+    folge: int = 0  # an older message never undoes a newer one, see `folge`
+    # The events or the chat message it is about, as in the live connection (`marke`), separated by commas
+    marke: str = ""
     frage: int = 0  # the question it is about, see `fragennummer`
 
 
 KEIN_ZUSATZ = Zusatz()
-_SCHLUESSEL = token_bytes(32)
+MARKEN = 8  # so many events one message names at most
+_ANFANG = datetime(1970, 1, 1, tzinfo=UTC)
+_schluessel = token_bytes(32)
+
+
+def marken_ableiten(geheimnis: str) -> None:
+    """From now on the names of events come from this secret: the same after a restart of the server."""
+    global _schluessel
+    _schluessel = sha256(b"marke\0" + geheimnis.encode()).digest()
+
+
+def folge(e: Ereignis) -> int:
+    """Order of what happened in one game: microseconds when the server stored it. The view carries that of
+    the last event the person may see, so the phone can compare view and message."""
+    return (e.empfangen - _ANFANG) // timedelta(microseconds=1)
 
 
 def marke(e: Ereignis) -> str:
-    """Names an event without saying which number it has: that would tell how much is hidden. After a restart
-    of the server the names are others; then a phone may hear of one event twice."""
-    return blake2b(f"{e.seq} {e.empfangen.isoformat()}".encode(), key=_SCHLUESSEL, digest_size=8).hexdigest()
+    """Names an event without saying which number it has: that would tell how much is hidden."""
+    return blake2b(f"{e.seq} {folge(e)}".encode(), key=_schluessel, digest_size=8).hexdigest()
 
 
 def fragennummer(spiel: object, runde: int, fuer: str, nr: int) -> int:
@@ -428,23 +443,27 @@ class Post:
     arten: dict[str, str] = field(default_factory=dict)  # subject: kind
     weg: set[str | int] = field(default_factory=set)  # subjects out of date, and questions that are settled
     leise: bool = False  # without sound: the team hides
-    folge: int = 0  # as in `Zusatz`, set by the messenger
-    marken: dict[str, str] = field(default_factory=dict)  # subject: its newest event
+    folge: int = 0  # of the newest event
+    marken: dict[str, tuple[str, ...]] = field(default_factory=dict)  # subject: the events its kind tells
     frage: int = 0  # of the newest question
 
     def dazu(self, art: str, e: Ereignis) -> None:
         thema = ARTEN[art].thema
-        self.marken[thema] = marke(e)
         alt = self.arten.get(thema)
         if alt is None or ARTEN[art].vorrang >= ARTEN[alt].vorrang:
-            self.arten[thema] = art
+            self._setzen(thema, art, (marke(e),))
         self.weg.discard(thema)
+
+    def _setzen(self, thema: str, art: str, marken: tuple[str, ...]) -> None:
+        """Another kind takes the place of the one before, whose events are then told by nobody."""
+        vorher = self.marken.get(thema, ()) if self.arten.get(thema) == art else ()
+        self.arten[thema], self.marken[thema] = art, (*vorher, *marken)[-MARKEN:]
 
     def zusatz(self, art: str | None) -> Zusatz:
         if art is None:
             return Zusatz(self.folge)
         frage = self.frage if art in ("frage", "frage_foto") else 0
-        return Zusatz(self.folge, self.marken.get(ARTEN[art].thema, ""), frage)
+        return Zusatz(self.folge, ",".join(self.marken.get(ARTEN[art].thema, ())), frage)
 
     def ueberholt(self, themen: tuple[str | int, ...]) -> None:
         for thema in themen:
@@ -454,9 +473,9 @@ class Post:
     def danach(self, neu: Post) -> None:
         """What happened later, before this has left."""
         self.ueberholt(tuple(neu.weg))
-        self.arten |= neu.arten
+        for thema, art in neu.arten.items():
+            self._setzen(thema, art, neu.marken[thema])
         self.weg -= neu.arten.keys()
-        self.marken |= neu.marken
         self.frage = neu.frage or self.frage
         self.leise, self.folge = neu.leise, neu.folge
 
@@ -494,12 +513,14 @@ def verteilen(z: Zustand, ereignisse: list[Ereignis], spiel: object = None) -> d
         for e in ereignisse:
             if e.art == "ortungshandy_gewechselt":
                 if e.team == spieler.team and z.teams[e.team].ortungshandy == wer:
+                    p.folge = folge(e)
                     p.dazu("ortung_du", e)
                 continue
-            folge = FOLGEN.get(e.art)
-            if folge is None or sichtbar.nachricht(z, e, spieler.team) is None:
+            wirkung = FOLGEN.get(e.art)
+            if wirkung is None or sichtbar.nachricht(z, e, spieler.team) is None:
                 continue
-            p.ueberholt(folge.weg)
+            p.folge = folge(e)
+            p.ueberholt(wirkung.weg)
             if z.runde is not None and Blick(z, spieler.team).verstecker:
                 if e.art == "frage_gestellt":
                     p.frage = _frage_von(spiel, z, e)
@@ -508,7 +529,7 @@ def verteilen(z: Zustand, ereignisse: list[Ereignis], spiel: object = None) -> d
             # The located phone notices by itself that it has left the zone, also without network
             if e.art == "zone_verlassen" and z.teams[spieler.team].ortungshandy == wer:
                 continue
-            if (art := folge.art(Blick(z, spieler.team), e)) is not None:
+            if (art := wirkung.art(Blick(z, spieler.team), e)) is not None:
                 p.dazu(art, e)
         if wer in selbst:
             p.arten.clear()

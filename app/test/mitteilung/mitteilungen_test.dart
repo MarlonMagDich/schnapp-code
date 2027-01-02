@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -103,6 +104,44 @@ void main() {
       await verarbeiten(alarm(2, 'e2'), ausgabe, FluechtigerMerker(), buch);
       expect(ausgabe.gezeigt.keys, [4]);
       expect(await buch.kennt((spiel: 's1', thema: 4, marke: 'e2')), isTrue);
+    });
+
+    test('a message about several events: shown if one is new', () async {
+      final ausgabe = FalscheAusgabe();
+      await buch.gesagt((spiel: 's1', thema: 4, marke: 'e1'));
+      await verarbeiten(alarm(1, 'e1,e2'), ausgabe, FluechtigerMerker(), buch);
+      expect(ausgabe.gezeigt.keys, [4]);
+      expect(await buch.kennt((spiel: 's1', thema: 4, marke: 'e2')), isTrue);
+      ausgabe.gezeigt.clear();
+      await verarbeiten(alarm(2, 'e1,e2'), ausgabe, FluechtigerMerker(), buch);
+      expect(ausgabe.gezeigt, isEmpty);
+    });
+
+    test('a cleanup during an older alert waits for it', () async {
+      final ausgabe = LangsameAusgabe();
+      final alt = verarbeiten(
+        alarm(1, 'e1'),
+        ausgabe,
+        FluechtigerMerker(),
+        buch,
+      );
+      await ausgabe.zeigt.future;
+      final weg = verarbeiten(
+        neu(2, {'weg': '4'}),
+        ausgabe,
+        FluechtigerMerker(),
+        buch,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      ausgabe.weiter.complete();
+      await Future.wait([alt, weg]);
+      expect(ausgabe.gezeigt, isEmpty);
+      // The other way round the alert is too old
+      await Future.wait([
+        verarbeiten(neu(4, {'weg': '4'}), ausgabe, FluechtigerMerker(), buch),
+        verarbeiten(alarm(3, 'e3'), ausgabe, FluechtigerMerker(), buch),
+      ]);
+      expect(ausgabe.gezeigt, isEmpty);
     });
 
     test('old games are forgotten', () async {
@@ -297,6 +336,48 @@ void main() {
     await u.ende(tester);
   });
 
+  testWidgets('a view from before the pause plans nothing', (tester) async {
+    final u = rundenUmgebung();
+    final ausgabe = u.umgebung.ausgabe;
+    Future<void> sicht(int folge, Map<String, Object?> felder) async {
+      u.spielserver.leitung.sage({
+        'art': 'sicht',
+        'voll': false,
+        'felder': felder,
+        'folge': folge,
+      });
+      await echt(tester);
+      await echt(tester);
+    }
+
+    Future<void> pause(int folge) => tester.runAsync(
+      () => verarbeiten(
+        {'spiel': spiel, 'folge': '$folge', 'weg': '20,21'},
+        ausgabe,
+        FluechtigerMerker(),
+        u.umgebung.buch,
+      ),
+    );
+    final verstecken = {
+      ...runde(versteckt: true, phase: 'verstecken'),
+      'spieluhr': {'stand_s': 0, 'seit': '2027-06-01T10:00:00Z'},
+    };
+    await u.imSpiel(tester, runde(versteckt: true));
+    // The message about the pause overtakes the view from before it
+    await pause(20);
+    await sicht(10, verstecken);
+    expect(ausgabe.geplant, isEmpty);
+    // The view after the game went on plans again
+    await sicht(30, {...verstecken, 'eigener_standort_fehlt': false});
+    expect(ausgabe.geplant.keys, [Thema.zeitVersteck]);
+    // A late message does not take it away, a new one does
+    await pause(25);
+    expect(ausgabe.geplant.keys, [Thema.zeitVersteck]);
+    await pause(40);
+    expect(ausgabe.geplant, isEmpty);
+    await u.ende(tester);
+  });
+
   group('caught up on after opening', () {
     var nr = 0;
     setUp(() => nr = 0);
@@ -358,6 +439,101 @@ void main() {
       await u.ende(tester);
     });
 
+    testWidgets('two questions at once, only the second was announced', (
+      tester,
+    ) async {
+      final u = rundenUmgebung();
+      final buch = u.umgebung.buch;
+      Map<String, Object?> offen(Map<String, int> fragen) => runde(
+        versteckt: true,
+        mehr: {
+          'fragen': {
+            for (final MapEntry(:key, :value) in fragen.entries)
+              key: {'nr': value, 'art': 'radar', 'faellig_s': 99999},
+          },
+        },
+      );
+      Future<void> fragen(
+        List<(String, int, String)> neue,
+        Map<String, int> sicht,
+      ) async {
+        u.spielserver.leitung.sage({
+          'art': 'ereignisse',
+          'liste': [
+            for (final (team, nummer, marke) in neue)
+              {
+                'nr': ++nr,
+                'art': 'frage_gestellt',
+                'marke': marke,
+                'daten': {'team': team, 'nr': nummer},
+              },
+          ],
+        });
+        await u.aendere(tester, offen(sicht));
+        await echt(tester);
+      }
+
+      Future<void> angesagt(String marke) =>
+          buch.gesagt((spiel: spiel, thema: Thema.frage, marke: marke));
+      await u.imSpiel(tester, offen({}));
+      await angesagt('e2');
+      await fragen([('t2', 1, 'e1'), ('t3', 2, 'e2')], {'t2': 1, 't3': 2});
+      expect(u.motor.gefuehlt, [Signal.frage], reason: 'nobody told e1');
+      await ruhe(tester);
+      u.motor.gefuehlt.clear();
+      // Both announced
+      await fragen([], {});
+      await angesagt('e3');
+      await angesagt('e4');
+      await fragen([('t2', 3, 'e3'), ('t3', 4, 'e4')], {'t2': 3, 't3': 4});
+      expect(u.motor.gefuehlt, isEmpty);
+      // One that is settled already does not count
+      await fragen([], {});
+      await angesagt('e6');
+      await fragen([('t2', 5, 'e5'), ('t3', 6, 'e6')], {'t3': 6});
+      expect(u.motor.gefuehlt, isEmpty);
+      await u.ende(tester);
+    });
+
+    testWidgets('the message arrives while the app opens: told once', (
+      tester,
+    ) async {
+      final u = rundenUmgebung();
+      await u.imSpiel(tester, runde());
+      await leben(tester, vorn: false);
+      late Future<void> push;
+      late LangsameAusgabe ausgabe;
+      await tester.runAsync(() async {
+        // Made here: its futures belong to the real time
+        ausgabe = LangsameAusgabe();
+        push = verarbeiten(
+          {
+            'spiel': spiel,
+            'nr': '5',
+            'schalter': 'sucher',
+            'folge': '1',
+            'marke': 'e1',
+          },
+          ausgabe,
+          FluechtigerMerker(),
+          u.umgebung.buch,
+        );
+        await ausgabe.zeigt.future;
+      });
+      // The background part has looked it up but not written it down yet
+      await leben(tester, vorn: true);
+      final endphase = runde(phase: 'endphase');
+      await geschieht(u, tester, 'endphase_begonnen', 'e1', endphase);
+      await tester.runAsync(() async {
+        ausgabe.weiter.complete();
+        await push;
+      });
+      await echt(tester);
+      expect(ausgabe.gezeigt.keys, [5]);
+      expect(u.motor.gefuehlt, isEmpty);
+      await u.ende(tester);
+    });
+
     testWidgets('an iPhone is asked what it has shown by itself', (
       tester,
     ) async {
@@ -377,6 +553,56 @@ void main() {
       );
       expect(u.motor.gefuehlt, isEmpty);
       await u.ende(tester);
+    });
+
+    group('on an iPhone, the message is still under way', () {
+      const art = 'endphase_begonnen';
+      final endphase = runde(phase: 'endphase');
+
+      /// Caught up on over a new connection.
+      Future<SpielUmgebung> nachgeholt(WidgetTester tester) async {
+        final u = rundenUmgebung();
+        await u.imSpiel(tester, runde());
+        u.spielserver.leitung
+          ..sage({
+            'art': 'ereignisse',
+            'liste': [
+              {'nr': ++nr, 'art': art, 'marke': 'e1'},
+            ],
+          })
+          ..sage({'art': 'sicht', 'voll': true, 'felder': endphase});
+        await echt(tester);
+        expect(u.motor.gefuehlt, isEmpty, reason: 'waits for the message');
+        return u;
+      }
+
+      testWidgets('left before it arrives: only the system tells', (
+        tester,
+      ) async {
+        final u = await nachgeholt(tester);
+        await leben(tester, vorn: false);
+        await tester.pump(const Duration(seconds: 3));
+        await echt(tester);
+        expect(u.motor.gefuehlt, isEmpty);
+        await leben(tester, vorn: true);
+        await u.ende(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+      testWidgets('arrives in front: the app tells at once', (tester) async {
+        final u = await nachgeholt(tester);
+        u.umgebung.push.ankunft.add({'spiel': spiel, 'nr': '5', 'marke': 'e1'});
+        await echt(tester);
+        expect(u.motor.gefuehlt, [Signal.endphase]);
+        await u.ende(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+      testWidgets('never arrives: the app tells after 2 s', (tester) async {
+        final u = await nachgeholt(tester);
+        await tester.pump(const Duration(seconds: 2));
+        await echt(tester);
+        expect(u.motor.gefuehlt, [Signal.endphase]);
+        await u.ende(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
     });
   });
 
@@ -522,4 +748,17 @@ void main() {
     await tester.pump();
     expect(u.merker.werte['mitteilungen_aus'], '');
   });
+}
+
+/// Android takes its time to show something.
+class LangsameAusgabe extends FalscheAusgabe {
+  final zeigt = Completer<void>();
+  final weiter = Completer<void>();
+
+  @override
+  Future<void> zeigen(Texte t, Mitteilung m, SignalEinstellung e) async {
+    if (!zeigt.isCompleted) zeigt.complete();
+    await weiter.future;
+    await super.zeigen(t, m, e);
+  }
 }

@@ -121,16 +121,7 @@ class Erinnerungen {
   /// Those planned before the app was started again are not in [_plan].
   bool _erstes = true;
 
-  /// By the clock of the server, when the view was right the plan is made from. Null: without network.
-  int? _stand;
-
   void folgen(String spiel, LiveStand stand) {
-    _stand = stand.netz != Netz.verbunden
-        ? null
-        : DateTime.now()
-              // The clock of a test game is not that of the server
-              .add(stand.takt == 1 ? stand.versatz : Duration.zero)
-              .microsecondsSinceEpoch;
     final an = _ref.read(mitteilungenProvider).an(Schalter.zeit);
     _angleichen(
       an
@@ -142,13 +133,15 @@ class Erinnerungen {
               leise: _ref.read(signalEinstellungProvider).versteckt,
             )
           : const {},
+      stand.folge,
     );
   }
 
   /// The game is over or left.
   void beenden() => _angleichen(const {});
 
-  void _angleichen(Map<int, Erinnerung> soll) {
+  /// [stand]: how new the view is the plan is made from.
+  void _angleichen(Map<int, Erinnerung> soll, [int? stand]) {
     if (_erstes) {
       _erstes = false;
       const alle = [Thema.zeitVersteck, Thema.zeitFrage];
@@ -162,15 +155,30 @@ class Erinnerungen {
       } else if (alt == null || !_gleich(alt, neu)) {
         _plan[thema] = neu;
         final klang = _ref.read(signalEinstellungProvider);
-        final stand = _stand;
-        _reihen(() async {
-          await _planen(thema, neu, klang);
-          // A message from before that arrives late must not take it away
-          await _buch.angewandt(neu.was.spiel, {
-            thema,
-            if (Thema.meint(Thema.zeitFrage, thema)) Thema.zeitFrage,
-          }, stand);
-        });
+        final themen = {
+          thema,
+          if (Thema.meint(Thema.zeitFrage, thema)) Thema.zeitFrage,
+        };
+        final spiel = neu.was.spiel;
+        _reihen(
+          () => _buch.allein(() async {
+            final offen = await _buch.offen(
+              spiel,
+              themen,
+              stand,
+              auchGleich: true,
+            );
+            if (offen.length < themen.length) {
+              // A message newer than this view has taken it away; the next view decides
+              _wecker.remove(thema)?.cancel();
+              if (identical(_plan[thema], neu)) _plan.remove(thema);
+              return;
+            }
+            await _planen(thema, neu, klang);
+            // A message from before that arrives late must not take it away
+            await _buch.angewandt(spiel, themen, stand);
+          }),
+        );
       }
     }
   }

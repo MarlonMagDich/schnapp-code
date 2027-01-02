@@ -41,16 +41,12 @@ class Bote:
     def neue_ereignisse(self, spiel: UUID, z: Zustand, ereignisse: list[Ereignis]) -> None:
         """Called under the lock of the game, after the events were stored. Never fails: the game goes on."""
         try:
-            neu = verteilen(z, ereignisse, spiel)
-            folge = self._naechste_folge()
-            for p in neu.values():
-                p.folge = folge
-            self._einwerfen(spiel, neu)
+            self._einwerfen(spiel, verteilen(z, ereignisse, spiel))
         except Exception as fehler:
             log.error("notifications of game %s: %s", spiel, describe(fehler))
 
     def _naechste_folge(self) -> int:
-        """Microseconds, so that it also grows over a restart."""
+        """For the chat. Microseconds, so that it also grows over a restart."""
         self._folge = max(self._folge + 1, time.time_ns() // 1000)
         return self._folge
 

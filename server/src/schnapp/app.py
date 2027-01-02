@@ -48,6 +48,7 @@ from schnapp.loeschlink import Loeschlink
 from schnapp.loeschlink import router as link_router
 from schnapp.meldung import JE_MINUTE as MELDUNGEN_JE_MINUTE
 from schnapp.meldung import router as report_router
+from schnapp.mitteilungen import marken_ableiten
 from schnapp.push import Push
 from schnapp.push import router as push_router
 from schnapp.reichweite.dienst import Motis
@@ -122,6 +123,7 @@ def create_app(
                 asyncio.create_task(app.state.testspiele.laufen()),
             ]
             if app.state.push is not None:
+                marken_ableiten(settings.firebase_service_account["private_key"])
                 app.state.bote = Bote(app.state.ablage, app.state.push)
                 identities = Identities(client, settings.firebase_service_account)
                 app.state.loeschlink = Loeschlink(pool, identities, settings.firebase_service_account)
