@@ -115,7 +115,9 @@ async def test_excluded_areas():
         assert g.absetzen_erlaubt(wo)
     assert not g.absetzen_erlaubt(ort(9.055, 47.055))  # excluded, but never part of the area
     frueher = gebiet.Spielgebiet({k: w for k, w in ohne.items() if k != "ausgenommen"})
-    assert frueher.absetzen_erlaubt(ort(9.03, 47.03)) and not frueher.absetzen_erlaubt(ort(9.015, 47.015))
+    for wo in (ort(9.03, 47.03), ort(9.015, 47.015), ort(9.045, 47.045)):  # inside, hole, cut-off edge
+        assert frueher.absetzen_erlaubt(wo)
+    assert not frueher.enthaelt(ort(9.015, 47.015))
     assert g.enthaelt(ort(9.03, 47.03))
     assert not g.enthaelt(ort(9.015, 47.015))
     assert not g.enthaelt(ort(9.045, 47.045))

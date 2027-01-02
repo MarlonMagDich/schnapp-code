@@ -58,6 +58,16 @@ void main() {
     await u.ende(tester);
   });
 
+  testWidgets('hiders: map and rules open during the ride', (tester) async {
+    final u = rundenUmgebung();
+    await u.imSpiel(tester, anfahrt(versteckt: true));
+    expect(find.text('Gemeinsam unterwegs'), findsOneWidget);
+    expect(find.byType(KartenAnsicht), findsOneWidget);
+    await tippe(tester, 'Regeln');
+    expect(find.text('Sucher absetzen'), findsOneWidget);
+    await u.ende(tester);
+  });
+
   testWidgets('drop: asked first, far teams named, place sent', (tester) async {
     final u = rundenUmgebung();
     await u.imSpiel(tester, {

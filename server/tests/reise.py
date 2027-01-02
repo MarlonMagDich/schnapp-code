@@ -97,7 +97,12 @@ async def test_two_phones_from_the_invitation_to_the_start(
                 arten = [a for (a,) in leute.sql("SELECT kind FROM events ORDER BY seq")]
                 assert arten[-2:] == ["spiel_gestartet", "runde_begonnen"]
                 (tmp_path / "orten").touch()
+                # Both open map and rules during the ride, then the hiders drop the seekers
+                assert {await bis(f"{rolle}_fahrt") for rolle in ROLLEN} == {"versteckt", "sucht"}
+                assert leute.sql("SELECT count(*) FROM events WHERE kind = 'abgesetzt'") == [(0,)]
+                (tmp_path / "absetzen").touch()
                 assert {await bis(f"{rolle}_geortet") for rolle in ROLLEN} == {"versteckt", "sucht"}
+                assert leute.sql("SELECT count(*) FROM events WHERE kind = 'abgesetzt'") == [(1,)]
                 # Just before the end of the hiding time; then a question and a photo, both answered early
                 uhr = app.state.ablage.uhr
                 monkeypatch.setattr(

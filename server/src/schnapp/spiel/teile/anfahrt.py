@@ -20,9 +20,12 @@ class Anfahrt:
         self._ort_genau(a.ort)
         self._melde("abgesetzt", team=team, spieler=a.spieler, ort=a.ort)
 
-    @_aktion("verstecker", (zs.VERSTECKEN,), laufend=True, abschnitt=True)
+    @_aktion("verstecker", (zs.VERSTECKEN,), abschnitt=True)
     def _absetzen_zuruecknehmen(self, a: Aktion, team: str) -> None:
-        """Dropped by mistake: the ride goes on, and the next drop starts the full hiding time (S-168)."""
+        """Dropped by mistake: the ride goes on, and the next drop starts the full hiding time (S-168).
+        A pause does not forbid it and stays: the ride goes on with it."""
+        if self.z.stopps - {zs.PAUSE}:
+            raise Abgelehnt("uhr_steht")
         bis = self.z.runde.zuruecknehmen_bis()
         if bis is None or self._zeit() > bis:
             raise Abgelehnt("absetzen_fest")

@@ -11,6 +11,7 @@ import 'package:schnapp/einstellungen/einstellungen_seite.dart';
 import 'package:schnapp/gestaltung/bausteine/knopf.dart';
 import 'package:schnapp/gestaltung/signalgeber.dart';
 import 'package:schnapp/karte/gebiet_seite.dart';
+import 'package:schnapp/karte/karten_ansicht.dart';
 import 'package:schnapp/karte/karten_dienst.dart';
 import 'package:schnapp/karte/karten_flaeche.dart';
 import 'package:schnapp/konto/anmeldung.dart';
@@ -148,6 +149,10 @@ void reise(String rolle) {
         gebiet: geprueft!,
       ));
       await echt(tester);
+      // With a ride; the test game alone plays „Sofort“
+      await tippe(tester, 'Regeln');
+      await tippe(tester, 'Sucher absetzen');
+      await tippe(tester, 'Regeln übernehmen');
       await tippe(tester, 'Freunde einladen');
       await seite('Link teilen');
       await tippe(tester, 'Link teilen');
@@ -179,9 +184,7 @@ void reise(String rolle) {
     }
     await bis(
       'the running game',
-      () =>
-          find.textContaining('versteckt sich noch').evaluate().isNotEmpty ||
-          find.text('Zeit zum Verstecken').evaluate().isNotEmpty,
+      () => find.text('Gemeinsam unterwegs').evaluate().isNotEmpty,
     );
     await bis('all signals', () => lautsprecher.gehoert.length >= 4);
     melde(
@@ -192,7 +195,28 @@ void reise(String rolle) {
     // Both teams are located; the hiders set their zone and see how far the seekers are
     await warte('orten');
     await bis('location', () => geraet.ortet);
-    final versteckt = find.text('Zeit zum Verstecken').evaluate().isNotEmpty;
+    final versteckt = find.text('Hier absetzen').evaluate().isNotEmpty;
+    // Riding along: both sides look at the map and the rules
+    expect(find.byType(KartenAnsicht), findsOneWidget);
+    await tippe(tester, 'Regeln');
+    await seite('Sucher absetzen');
+    await tester.tap(find.byType(BackButton));
+    await echt(tester);
+    await seite('Gemeinsam unterwegs');
+    melde('${rolle}_fahrt', versteckt ? 'versteckt' : 'sucht');
+    await warte('absetzen');
+    if (versteckt) {
+      geraet.ort = (47.66, 9.17);
+      await tippe(tester, 'Hier absetzen');
+      await seite('Sucher hier absetzen?');
+      await tippe(tester, 'Ja, absetzen');
+      await seite('Zeit zum Verstecken');
+    } else {
+      await bis(
+        'the drop',
+        () => find.textContaining('versteckt sich noch').evaluate().isNotEmpty,
+      );
+    }
     geraet.punkt(DateTime.now().toUtc(), breite: versteckt ? 47.66 : 47.665);
     if (versteckt) {
       await seite('Hier verstecken');

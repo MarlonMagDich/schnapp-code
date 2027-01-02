@@ -15,6 +15,7 @@ import 'package:schnapp/spiel/nachschlagen.dart';
 import 'package:schnapp/spiel/neues_spiel_seite.dart';
 import 'package:schnapp/spiel/regeln.dart';
 import 'package:schnapp/spiel/regeln_seite.dart';
+import 'package:schnapp/spiel/runde_anfahrt.dart';
 import 'package:schnapp/spiel/spiel_regeln_seite.dart';
 import 'package:schnapp/spiel/spiel_seite.dart';
 import 'package:schnapp/spiel/testspiel_seite.dart';
@@ -502,6 +503,20 @@ void main() {
           await tippe(tester, 'Reichweite fragen');
         }
         await tester.pump(const Duration(seconds: 1));
+        if (name == 'anfahrt-zurueck') {
+          // The countdown follows the real clock: start it right before the picture, however slow the computer is
+          final jetzt = tester
+              .widget<AbsetzenZuruecknehmen>(find.byType(AbsetzenZuruecknehmen))
+              .jetzt();
+          await u.aendere(tester, {
+            'runde': {
+              ...felder!['runde']! as Map<String, Object?>,
+              'zuruecknehmen_bis': jetzt
+                  .add(const Duration(seconds: 90))
+                  .toIso8601String(),
+            },
+          });
+        }
         expect(tester.takeException(), isNull);
         await expectLater(
           find.byType(MaterialApp),

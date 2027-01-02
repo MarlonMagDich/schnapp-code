@@ -6,6 +6,7 @@ import pytest
 from regelhilfe import Gebiet, abgelehnt, minuten, regel
 from spielhilfe import DORT, HIER, START, Partie, hat_ort
 
+from schnapp.karte.gebiet import Spielgebiet
 from schnapp.live.sichtbar import nachricht, sicht
 from schnapp.spiel import wertung
 from schnapp.spiel import zustand as zs
@@ -244,13 +245,64 @@ def test_undo_ends_after_two_minutes_or_with_a_centre():
         p.tue("absetzen_zuruecknehmen", "a1")
     p = fahrt()
     p.tue("hier_absetzen", "a1", ort=HIER)
-    p.tue("pausieren", "a1")
+    p.tue("notfall_ausloesen", "b1")
     with abgelehnt("uhr_steht"):
         p.tue("absetzen_zuruecknehmen", "a1")
     sofort = Partie("ab")
     sofort.starten()
     with abgelehnt("absetzen_fest"):
         sofort.tue("absetzen_zuruecknehmen", "a1")
+
+
+@regel("S-168")
+def test_undo_during_a_pause_keeps_the_pause():
+    p = fahrt(versteckzeit_min=30)
+    p.warte(minutes=10)
+    p.tue("hier_absetzen", "a1", ort=HIER)
+    p.warte(seconds=30)
+    p.tue("pausieren", "a1")
+    p.warte(seconds=60)
+    assert p.tue("absetzen_zuruecknehmen", "a1") == ["absetzen_zurueckgenommen"]
+    assert (p.z.phase, p.z.stopps) == (zs.ANFAHRT, {zs.ANFAHRT, zs.PAUSE})
+    with abgelehnt("uhr_steht"):
+        p.tue("hier_absetzen", "a1", ort=DORT)
+    p.warte(hours=5)  # no riding, so the limit of 3 h does not count
+    assert p.tue("fortsetzen", "a1") == ["pause_beendet"]
+    assert p.z.stopps == {zs.ANFAHRT} and p.z.spielzeit() == timedelta(seconds=30)
+    p.warte(minutes=5)
+    p.tue("hier_absetzen", "a1", ort=DORT)
+    assert p.z.laeuft() and p.z.runde.startpunkt == DORT
+    assert p.z.runde.versteck_ende - p.z.spielzeit() == minuten(30)
+    assert p.neu_aufgebaut() == p.z
+    # The two minutes go on during the pause
+    p.tue("pausieren", "a1")
+    p.warte(seconds=121)
+    with abgelehnt("absetzen_fest"):
+        p.tue("absetzen_zuruecknehmen", "a1")
+
+
+@regel("S-165", "S-167")
+def test_running_game_from_before_changes_to_rides():
+    """Its area does not say what was excluded, and its first round had no ride."""
+    viereck = lambda x, y, w: [[x, y], [x + w, y], [x + w, y + w], [x, y + w]]  # noqa: E731
+    area = {
+        "form": {"type": "MultiPolygon", "coordinates": [[viereck(9, 47, 0.05), viereck(9.01, 47.01, 0.01)]]},
+        "flaeche_m2": 2e7,
+    }
+    p = Partie("ab", gebiet=Spielgebiet(area))
+    drin, loch = {"lon": 9.03, "lat": 47.03}, {"lon": 9.015, "lat": 47.015}
+    p.tue("spiel_starten", "a1", ort=drin, reihenfolge=["a", "b"])
+    p.tue("hier_verstecken", "a1", ort=drin)
+    p.warte(minutes=p.z.regeln.versteckzeit_min)
+    p.finden()
+    p.warte(minutes=1)
+    p.tue("regeln_aendern", "a1", regeln=p.z.regeln.als_json() | {"rundenstart": "absetzen"})
+    p.tue("runde_starten", "b1")
+    assert p.z.phase == zs.ANFAHRT
+    p.tue("hier_absetzen", "b1", ort=loch)
+    assert p.z.runde.startpunkt == loch
+    with abgelehnt("ort_nicht_erlaubt"):
+        p.tue("hier_verstecken", "b1", ort=loch)
 
 
 @regel("S-169")
