@@ -48,7 +48,7 @@ final mitteilungenProvider = Provider<Mitteilungen>((ref) {
 });
 
 /// Events whose messages have not arrived yet.
-typedef _Warten = ({Set<String> offen, Completer<void> fertig});
+typedef _Warten = ({Set<String> offen, Completer<bool> fertig});
 
 /// Decides who speaks, so that nothing is heard twice: in front the app, otherwise the notification.
 class Mitteilungen {
@@ -72,6 +72,10 @@ class Mitteilungen {
   DateTime _nachholenBis = DateTime(0);
 
   final List<_Warten> _wartende = [];
+
+  /// Done as soon as the app is in front again.
+  Completer<void>? _zurueck;
+  bool _zu = false;
 
   /// Names of events whose message came while the app was in front.
   final Set<String> _angekommen = {};
@@ -102,48 +106,76 @@ class Mitteilungen {
   Future<bool> nochZuSagen(List<Ereignis> ereignisse) async {
     // Read now: later it is about other events
     final nachgeholt = DateTime.now().isBefore(_nachholenBis);
-    var neu = false;
     try {
-      await _abgleich;
-      if (nachgeholt && !await _systemSchweigt(ereignisse)) return false;
-      await _buch.allein(() async {
-        for (final e in ereignisse) {
-          // Without the permission nobody has seen the notification
-          if (_erlaubt && await _buch.kennt(e)) continue;
-          neu = true;
-          await _buch.gesagt(e);
-        }
-      });
+      while (true) {
+        if (nachgeholt) await _nachrichtAbwarten(ereignisse);
+        if (_zu) return false;
+        await _abgleich;
+        final neu = await _buch.allein(() async {
+          // Left again while waiting for the lock
+          if (nachgeholt && _systemZeigt && !_vorn) return null;
+          var neu = false;
+          for (final e in ereignisse) {
+            // Without the permission nobody has seen the notification
+            if (_erlaubt && await _buch.kennt(e)) continue;
+            neu = true;
+            await _buch.gesagt(e);
+          }
+          return neu;
+        });
+        if (neu != null) return neu;
+      }
     } on Object catch (fehler) {
       debugPrint('Notifications: ${fehler.runtimeType}');
       return true;
     }
-    return neu;
   }
 
-  /// An iPhone shows a message by itself as soon as the app is not in front, and nobody can hold it back. So
-  /// what happened while there was no connection waits for its message, which may still be under way: here, in
-  /// front, it arrives silently and the app speaks. False: the app has been left meanwhile, the system tells it.
-  Future<bool> _systemSchweigt(List<Ereignis> ereignisse) async {
-    if (defaultTargetPlatform != TargetPlatform.iOS || !_erlaubt) return true;
-    final offen = <String>{};
-    for (final e in ereignisse) {
-      if (!await _buch.kennt(e) && !_angekommen.contains(e.marke)) {
-        offen.add(e.marke);
+  /// An iPhone shows a message by itself as soon as the app is not in front, and nobody can hold it back.
+  bool get _systemZeigt =>
+      defaultTargetPlatform == TargetPlatform.iOS && _erlaubt;
+
+  /// So what happened while there was no connection waits for its message, which may still be under way: in
+  /// front it arrives silently and the app speaks. If the app is left meanwhile, the events stay open until it
+  /// is back: then those the system has shown are written down, and the others wait once more.
+  Future<void> _nachrichtAbwarten(List<Ereignis> ereignisse) async {
+    while (_systemZeigt && !_zu) {
+      if (!_vorn) {
+        await (_zurueck ??= Completer<void>()).future;
+        continue;
       }
+      await _abgleich;
+      final offen = <String>{};
+      for (final e in ereignisse) {
+        if (!await _buch.kennt(e) && !_angekommen.contains(e.marke)) {
+          offen.add(e.marke);
+        }
+      }
+      if (!_vorn) continue;
+      if (offen.isEmpty) return;
+      final warten = (offen: offen, fertig: Completer<bool>());
+      _wartende.add(warten);
+      final frist = Timer(_geduld, () => _fertig(warten));
+      final geblieben = await warten.fertig.future;
+      frist.cancel();
+      if (geblieben) return;
     }
-    if (offen.isEmpty) return true;
-    if (!_vorn) return false;
-    final warten = (offen: offen, fertig: Completer<void>());
-    _wartende.add(warten);
-    final frist = Timer(_geduld, () => _fertig(warten));
-    await warten.fertig.future;
-    frist.cancel();
-    return _vorn;
   }
 
-  void _fertig(_Warten w) {
-    if (_wartende.remove(w)) w.fertig.complete();
+  /// [geblieben] false: the app has been left.
+  void _fertig(_Warten w, {bool geblieben = true}) {
+    if (_wartende.remove(w)) w.fertig.complete(geblieben);
+  }
+
+  void _unterbrechen() {
+    for (final w in [..._wartende]) {
+      _fertig(w, geblieben: false);
+    }
+  }
+
+  void _weiter() {
+    _zurueck?.complete();
+    _zurueck = null;
   }
 
   /// A message that arrives while the app is in front; the system does not show it.
@@ -210,10 +242,11 @@ class Mitteilungen {
     if (vorn == _vorn) return;
     _vorn = vorn;
     if (!vorn) {
-      [..._wartende].forEach(_fertig);
+      _unterbrechen();
       return;
     }
     _aufraeumen();
+    _weiter();
     unawaited(_ref.read(mitteilungsErlaubnisProvider.notifier).neuLesen());
     unawaited(_ref.read(pushProvider).nachmelden());
   }
@@ -268,8 +301,10 @@ class Mitteilungen {
   }
 
   void schliessen() {
+    _zu = true;
     _leben.dispose();
-    [..._wartende].forEach(_fertig);
+    _unterbrechen();
+    _weiter();
     for (final abo in _abos) {
       unawaited(abo.cancel());
     }

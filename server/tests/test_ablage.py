@@ -1,6 +1,7 @@
 import asyncio
 import uuid
 from datetime import UTC, timedelta
+from itertools import pairwise
 
 import psycopg
 import pytest
@@ -8,6 +9,7 @@ from psycopg_pool import AsyncConnectionPool
 from spielhilfe import DORT, HIER, START, fragedaten, regeln
 from spielhilfe import regeln as runde_regeln
 
+from schnapp import mitteilungen
 from schnapp.ablage import TREPPEN_PRIVAT_SEIT, Ablage, takten, verlauf
 from schnapp.errors import ApiError
 from schnapp.live.strom import Strom
@@ -136,6 +138,31 @@ async def test_restart_keeps_due_times(runde):
     )
     assert zeit.astimezone(UTC) == START + timedelta(minutes=35)
     assert empfangen.astimezone(UTC) == START + timedelta(minutes=50)
+
+
+async def test_order_grows_whatever_the_clock_does(runde):
+    """Of the message and of the view; the same after a restart."""
+    await runde.suchen()
+    gemeldet = []
+    runde.ablage.melder = lambda spiel, z, neu: gemeldet.append(
+        (mitteilungen.folge(neu[-1]), mitteilungen.verteilen(z, neu, spiel)[str(runde.b)].folge)
+    )
+    for schritt in (300, 0, -60, 0, 120):  # the same microsecond, set back, and on again
+        runde.uhr.warte(seconds=schritt)
+        await runde.tue("fortsetzen" if len(gemeldet) % 2 else "pausieren", runde.a)
+        if len(gemeldet) == 3:
+            melder, runde.ablage = runde.ablage.melder, Ablage(runde.pool, runde.uhr)
+            runde.ablage.melder = melder
+    async with runde.pool.connection() as conn, conn.transaction():
+        ereignisse = await verlauf(conn, runde.id)
+    folgen = [mitteilungen.folge(e) for e in ereignisse]
+    assert all(a < b for a, b in pairwise(folgen))
+    strom, sichten = Strom(), {}
+    for e in ereignisse:
+        strom.anwenden(e)
+        sichten[mitteilungen.folge(e)] = strom.folge(str(runde.b))
+    assert len(gemeldet) == 5
+    assert all(push == sichten[letztes] for letztes, push in gemeldet)
 
 
 async def test_pause_and_lobby_are_not_due(runde):

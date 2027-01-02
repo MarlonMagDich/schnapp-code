@@ -116,6 +116,7 @@ class Zustand:
     regeln_version: int = 1
     regeln_letzte: Regeln | None = None  # of the last finished round
     seq: int = 0
+    folge: int = 0  # `Ereignis.reihe` of the last event
     zeit: datetime = None  # type: ignore[assignment]  # never goes back
     phase: str = LOBBY
     teams: dict[str, Team] = field(default_factory=dict)
@@ -221,6 +222,7 @@ class Zustand:
         # The caller keeps the event: the state must not share its dictionaries
         e = replace(e, daten=deepcopy(e.daten), ort=deepcopy(e.ort))
         self.seq = e.seq
+        self.folge = max(self.folge, e.reihe)
         self.zeit = e.gilt_ab if self.zeit is None else max(self.zeit, e.gilt_ab)
         ANWENDEN[e.art](self, e)
         self._fahrt_pruefen()

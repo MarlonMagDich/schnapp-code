@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from secrets import randbelow
 from typing import Any
 from uuid import UUID
 
@@ -28,6 +29,7 @@ PAUSE, NACHTRUHE, STREIT = "pause", "nachtruhe", "streit"
 ORTUNG_FEHLT = {"ortung_aus", "standort", "genauer_standort"}  # permissions without which nothing is located
 DRIN, DRAUSSEN = "drin", "draussen"
 SCHNELL, LANGSAM = "schnell", "langsam"
+_ANFANG, SCHRITT = datetime(1970, 1, 1, tzinfo=UTC), 1000
 FUND_NACHLAUF = timedelta(minutes=1)  # after a claim fell away: still the same find (S-153)
 DA, WEG = "da", "weg"  # at the hiding place during the final phase
 PLATZ_GENAU_M, PLATZ_ALTER = 100, timedelta(minutes=3)  # a rougher or older location is no place to stay at
@@ -49,10 +51,26 @@ class Ereignis:
     ort: Ort | None = None
     aktion_id: UUID | None = None
     wirksam: datetime | None = None  # from when it counts for the state; None: from `zeit`
+    folge: int | None = None  # see `reihe`; None: stored before there was one
 
     @property
     def gilt_ab(self) -> datetime:
         return self.wirksam or self.zeit
+
+    @property
+    def reihe(self) -> int:
+        """Order within the game, for the phones: near the microseconds when the server received it, but
+        every event has a higher one than the one before, whatever the clock does."""
+        return mikrosekunden(self.empfangen) if self.folge is None else self.folge
+
+
+def mikrosekunden(zeit: datetime) -> int:
+    return (zeit - _ANFANG) // timedelta(microseconds=1)
+
+
+def naechste_reihe(letzte: int, empfangen: datetime) -> int:
+    """The step after a tie is random: an even one would tell how many hidden events lie between."""
+    return max(mikrosekunden(empfangen), letzte + 1 + randbelow(SCHRITT))
 
 
 @dataclass

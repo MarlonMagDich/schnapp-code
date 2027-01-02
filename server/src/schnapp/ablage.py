@@ -275,9 +275,9 @@ class Ablage:
             await _ableiten(conn, spiel_id, e, z)
             await conn.execute(
                 "INSERT INTO events (game_id, seq, round_id, team_id, account_id, kind, payload, location,"
-                " client_id, occurred_at, received_at, effective_at) VALUES (%s, %s,"
+                " client_id, occurred_at, received_at, effective_at, sort_order) VALUES (%s, %s,"
                 " (SELECT id FROM rounds WHERE game_id = %s AND number = %s),"
-                " %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     spiel_id,
                     e.seq,
@@ -292,6 +292,7 @@ class Ablage:
                     e.zeit,
                     e.empfangen,
                     e.wirksam,
+                    e.folge,
                 ),
             )
         if z.phase == zs.LOBBY:
@@ -390,7 +391,7 @@ async def lesen(
         " CASE WHEN e.kind = 'fluch_beendet' AND e.payload->>'grund' = 'ausgeschlossen'"
         " AND e.received_at >= %s"
         " THEN e.payload || '{\"privat\": true}' ELSE e.payload END,"
-        " e.location, e.client_id, e.effective_at"
+        " e.location, e.client_id, e.effective_at, e.sort_order"
         " FROM events e LEFT JOIN rounds r ON r.id = e.round_id WHERE e.game_id = %s"
         " AND (%s::text[] IS NULL OR e.kind = ANY(%s)) AND e.kind <> ALL(%s) ORDER BY e.seq"
     )

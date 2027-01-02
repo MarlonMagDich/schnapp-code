@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from schnapp.spiel import modi
 from schnapp.spiel import zustand as zs
 from schnapp.spiel.aktion import _AKTIONEN, _NICHT_IM_NOTFALL, Abfrage, Aktion, Fahrplan, Gebiet, aktionsarten
+from schnapp.spiel.bausteine import naechste_reihe
 from schnapp.spiel.fehler import Abgelehnt
 from schnapp.spiel.regeln import Regeln, pruefe_gebiet
 from schnapp.spiel.zustand import Ereignis, Ort, Zustand
@@ -144,6 +145,7 @@ class Spiel(Uhren, Leute, Runden, Orte, Fragen, Karten, Funde, Notfaelle, Anfahr
             ort=ort,
             aktion_id=self._aktion_id,
             wirksam=wirksam,
+            folge=naechste_reihe(self.z.folge, empfangen),
         )
         self._aktion_id = None  # one action, one id: the first event carries it
         self.z.anwenden(e)

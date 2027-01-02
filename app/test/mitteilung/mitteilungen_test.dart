@@ -584,7 +584,50 @@ void main() {
         await tester.pump(const Duration(seconds: 3));
         await echt(tester);
         expect(u.motor.gefuehlt, isEmpty);
+        u.umgebung.ausgabe.pushs = [
+          {'spiel': spiel, 'nr': '5', 'marke': 'e1'},
+        ];
         await leben(tester, vorn: true);
+        await echt(tester);
+        await tester.pump(const Duration(seconds: 3));
+        await echt(tester);
+        expect(u.motor.gefuehlt, isEmpty);
+        await u.ende(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+      testWidgets('left and back, no message: the app tells, once', (
+        tester,
+      ) async {
+        final u = await nachgeholt(tester);
+        for (var n = 0; n < 2; n++) {
+          await leben(tester, vorn: false);
+          await tester.pump(const Duration(seconds: 3));
+          await echt(tester);
+          await leben(tester, vorn: true);
+          await echt(tester);
+          expect(u.motor.gefuehlt, isEmpty, reason: 'waits once more');
+        }
+        await tester.pump(const Duration(seconds: 2));
+        await echt(tester);
+        expect(u.motor.gefuehlt, [Signal.endphase]);
+        await leben(tester, vorn: false);
+        await leben(tester, vorn: true);
+        await tester.pump(const Duration(seconds: 3));
+        await echt(tester);
+        expect(u.motor.gefuehlt, [Signal.endphase]);
+        await u.ende(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+      testWidgets('left and back, then it arrives: the app tells at once', (
+        tester,
+      ) async {
+        final u = await nachgeholt(tester);
+        await leben(tester, vorn: false);
+        await leben(tester, vorn: true);
+        await echt(tester);
+        u.umgebung.push.ankunft.add({'spiel': spiel, 'nr': '5', 'marke': 'e1'});
+        await echt(tester);
+        expect(u.motor.gefuehlt, [Signal.endphase]);
         await u.ende(tester);
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 

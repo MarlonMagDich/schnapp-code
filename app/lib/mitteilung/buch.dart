@@ -43,31 +43,59 @@ class GeraeteBuchAblage implements BuchAblage {
 abstract final class Tuer {
   static const _name = 'schnapp/mitteilung';
 
-  /// Whoever does not answer for so long is gone, without having cleaned up.
-  static const _stumm = Duration(seconds: 5);
+  /// Held while the name is taken away, so that nobody takes away that of a successor.
+  static const _raeumt = 'schnapp/mitteilung/raeumt';
 
-  /// A hanging call to the system must not silence everything that follows.
+  /// So often nobody has answered: gone, without having cleaned up. Counted in looks, not in time: while the
+  /// system lets the app sleep, nobody can answer.
+  static const _stumm = 250;
+
+  /// A hanging call to the system must not hold up those who wait for it for ever. It keeps the lock until it
+  /// really ends; waiting for it, or for the lock, ends with a [TimeoutException].
   static const _laengstens = Duration(seconds: 30);
 
-  static Future<T> allein<T>(Future<T> Function() tun) async {
+  static Future<T> allein<T>(
+    Future<T> Function() tun, {
+    Duration laengstens = _laengstens,
+  }) async {
     final ich = RawReceivePort((Object? wer) => (wer! as SendPort).send(null));
+    final seit = Stopwatch()..start();
     try {
       while (!IsolateNameServer.registerPortWithName(ich.sendPort, _name)) {
+        if (seit.elapsed > laengstens) throw TimeoutException('lock');
         final wer = IsolateNameServer.lookupPortByName(_name);
-        if (wer != null && !await _antwortet(wer)) _raeumen(wer);
+        if (wer != null && !await _antwortet(wer)) await _raeumen(wer);
         await Future<void>.delayed(Dauer.tuerTakt);
       }
-      return await tun().timeout(_laengstens);
+    } on Object {
+      ich.close();
+      rethrow;
+    }
+    return await _halten(ich, tun).timeout(laengstens);
+  }
+
+  static Future<T> _halten<T>(
+    RawReceivePort ich,
+    Future<T> Function() tun,
+  ) async {
+    try {
+      return await tun();
     } finally {
-      _raeumen(ich.sendPort);
+      await _raeumen(ich.sendPort);
       ich.close();
     }
   }
 
-  static void _raeumen(SendPort wer) {
+  /// Takes the name away from [wer]. Without a pause between the first and the last step, so whoever does it
+  /// cannot end in between.
+  static Future<void> _raeumen(SendPort wer) async {
+    while (!IsolateNameServer.registerPortWithName(wer, _raeumt)) {
+      await Future<void>.delayed(Dauer.tuerTakt);
+    }
     if (IsolateNameServer.lookupPortByName(_name) == wer) {
       IsolateNameServer.removePortNameMapping(_name);
     }
+    IsolateNameServer.removePortNameMapping(_raeumt);
   }
 
   /// False: [wer] still has the name, but its isolate has ended.
@@ -75,9 +103,8 @@ abstract final class Tuer {
     var da = false;
     final antwort = RawReceivePort((_) => da = true);
     wer.send(antwort.sendPort);
-    final seit = Stopwatch()..start();
     bool besetzt() => IsolateNameServer.lookupPortByName(_name) == wer;
-    while (!da && besetzt() && seit.elapsed < _stumm) {
+    for (var n = 0; !da && besetzt() && n < _stumm; n++) {
       await Future<void>.delayed(Dauer.tuerTakt);
     }
     antwort.close();

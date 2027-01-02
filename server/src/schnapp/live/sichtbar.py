@@ -593,6 +593,7 @@ ZUSTAND: dict[str, str | None] = {
         }
     },
     "Zustand.seq": None,  # gaps would tell about hidden events
+    "Zustand.folge": None,  # of a hidden event too; the view carries that of the last one the person may see
     "Zustand.zeit": None,  # time of the last event, also of a hidden one
     "Zustand.regeln_letzte": "regeln_vorher",
     "Zustand.runden": "ergebnisse",

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
 from hashlib import blake2b, sha256
 from pathlib import Path
 from secrets import token_bytes
@@ -90,7 +89,6 @@ class Zusatz:
 
 KEIN_ZUSATZ = Zusatz()
 MARKEN = 8  # so many events one message names at most
-_ANFANG = datetime(1970, 1, 1, tzinfo=UTC)
 _schluessel = token_bytes(32)
 
 
@@ -101,9 +99,9 @@ def marken_ableiten(geheimnis: str) -> None:
 
 
 def folge(e: Ereignis) -> int:
-    """Order of what happened in one game: microseconds when the server stored it. The view carries that of
-    the last event the person may see, so the phone can compare view and message."""
-    return (e.empfangen - _ANFANG) // timedelta(microseconds=1)
+    """Order of what happened in one game, stored with the event. The view carries that of the last event the
+    person may see, so the phone can compare view and message."""
+    return e.reihe
 
 
 def marke(e: Ereignis) -> str:

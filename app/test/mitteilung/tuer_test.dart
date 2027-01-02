@@ -50,6 +50,56 @@ void main() {
     expect(IsolateNameServer.lookupPortByName('schnapp/mitteilung'), isNull);
   });
 
+  test(
+    'a hanging one keeps it until it ends, those who wait give up',
+    () async {
+      const kurz = Duration(milliseconds: 100);
+      final haengt = Completer<void>();
+      final verlauf = <String>[];
+      await expectLater(
+        Tuer.allein(() async {
+          await haengt.future;
+          verlauf.add('alt');
+        }, laengstens: kurz),
+        throwsA(isA<TimeoutException>()),
+      );
+      await expectLater(
+        Tuer.allein(() async => verlauf.add('zu früh'), laengstens: kurz),
+        throwsA(isA<TimeoutException>()),
+      );
+      final neu = Tuer.allein(() async => verlauf.add('neu'));
+      await Future<void>.delayed(kurz);
+      expect(verlauf, isEmpty);
+      haengt.complete();
+      await neu;
+      expect(verlauf, ['alt', 'neu']);
+    },
+  );
+
+  test(
+    'several find the ended one at once: still one after the other',
+    () async {
+      final post = ReceivePort();
+      await Isolate.spawn(_andere, (post.sendPort, true));
+      await post.first;
+      final verlauf = <Object?>[];
+      final alle = ReceivePort();
+      final fertig = Completer<void>();
+      alle.listen((was) {
+        verlauf.add(was);
+        if (verlauf.length == 8) fertig.complete();
+      });
+      for (var n = 0; n < 4; n++) {
+        await Isolate.spawn(_andere, (alle.sendPort, false));
+      }
+      await fertig.future;
+      alle.close();
+      expect(verlauf, [
+        for (var n = 0; n < 4; n++) ...['drin', 'fertig'],
+      ]);
+    },
+  );
+
   test('a failure opens it again', () async {
     await expectLater(
       Tuer.allein<void>(() async => throw StateError('x')),
