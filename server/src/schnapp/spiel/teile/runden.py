@@ -24,6 +24,9 @@ class Runden:
             raise Abgelehnt("regeln_gesperrt")
         neu = lies_regeln(a.daten["regeln"])
         self._gebiet_pruefen(neu)
+        neue_fahrt = neu.rundenstart == "absetzen" != z.regeln.rundenstart
+        if neue_fahrt and self.gebiet is not None and not self.gebiet.absetzen_moeglich:
+            raise Abgelehnt("absetzen_gebiet_alt")
         if z.phase == zs.WECHSEL:
             zeit = self._zeit()
             if neu.dauer_stunden:

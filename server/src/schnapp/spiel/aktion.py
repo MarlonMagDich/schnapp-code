@@ -26,6 +26,7 @@ class Gebiet(Protocol):
     """Game area as far as the engine needs it (built in BA-08)."""
 
     flaeche_m2: float
+    absetzen_moeglich: bool  # False: the area does not say where seekers may be dropped (S-167)
 
     def erlaubt(self, ort: Ort, regeln: Regeln) -> bool: ...
 

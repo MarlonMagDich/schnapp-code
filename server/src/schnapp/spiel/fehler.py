@@ -33,6 +33,8 @@ TEXTE = {
     "standort_sprung": "Dieser Standort passt nicht zu eurem letzten.",
     "ort_nicht_erlaubt": "An diesem Ort ist das nicht erlaubt.",
     "absetzen_ausserhalb": "Absetzen könnt ihr nur in eurem Spielgebiet.",
+    "absetzen_gebiet_alt": "„Sucher absetzen“ geht in diesem älteren Spiel nicht. "
+    "Lege dafür ein neues Spiel an und wähle das Gebiet neu.",
     "absetzen_fest": "Das Absetzen lässt sich nicht mehr zurücknehmen.",
     "ausserhalb_zone": "Dieser Ort liegt nicht in eurer Versteckzone.",
     "frage_offen": "Eure letzte Frage ist noch offen.",

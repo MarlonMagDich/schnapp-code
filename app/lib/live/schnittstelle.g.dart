@@ -188,6 +188,7 @@ enum FehlerCode {
   standortSprung('standort_sprung'),
   ortNichtErlaubt('ort_nicht_erlaubt'),
   absetzenAusserhalb('absetzen_ausserhalb'),
+  absetzenGebietAlt('absetzen_gebiet_alt'),
   absetzenFest('absetzen_fest'),
   ausserhalbZone('ausserhalb_zone'),
   frageOffen('frage_offen'),

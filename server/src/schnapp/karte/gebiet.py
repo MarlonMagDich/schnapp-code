@@ -128,7 +128,7 @@ class Spielgebiet:
         self.form: MultiPolygon = flaeche.aus_eigenem(area["form"])
         shapely.prepare(self.form)
         # Games from before the ride never stored what was cut off, and at the edge nobody can tell any more
-        self._ausgenommen_bekannt = "ausgenommen" in area
+        self.absetzen_moeglich = "ausgenommen" in area
         ausgenommen = area.get("ausgenommen")
         self._ausgenommen = ausgenommen and flaeche.aus_eigenem(ausgenommen)
         self.flaeche_m2 = float(area["flaeche_m2"])
@@ -153,8 +153,8 @@ class Spielgebiet:
         )
 
     def absetzen_erlaubt(self, ort: Ort) -> bool:
-        """Without knowing the excluded areas no drop is refused; the hiding place is checked all the same."""
-        if not self._ausgenommen_bekannt or self.enthaelt(ort):
+        """Without knowing the excluded areas only the area that is left counts, never a place outside."""
+        if self.enthaelt(ort):
             return True
         weg = self._ausgenommen
         return bool(weg and weg.intersects(flaeche.punkt(ort["lon"], ort["lat"], weg)))

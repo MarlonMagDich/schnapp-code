@@ -26,6 +26,8 @@ def ergebnis(p):
 
 
 class Gebiet:
+    absetzen_moeglich = True
+
     def __init__(self, flaeche_m2=1e8, erlaubt=True, fehlt=None):
         self.flaeche_m2, self._erlaubt, self.fehlt = flaeche_m2, erlaubt, fehlt
 

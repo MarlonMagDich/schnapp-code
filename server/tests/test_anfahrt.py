@@ -282,23 +282,48 @@ def test_undo_during_a_pause_keeps_the_pause():
 
 
 @regel("S-165", "S-167")
-def test_running_game_from_before_changes_to_rides():
-    """Its area does not say what was excluded, and its first round had no ride."""
+def test_game_from_before_gets_no_ride_without_knowing_its_area():
+    """Its area does not say what was excluded, so nobody can tell where a drop would be allowed."""
     viereck = lambda x, y, w: [[x, y], [x + w, y], [x + w, y + w], [x, y + w]]  # noqa: E731
     area = {
         "form": {"type": "MultiPolygon", "coordinates": [[viereck(9, 47, 0.05), viereck(9.01, 47.01, 0.01)]]},
         "flaeche_m2": 2e7,
     }
-    p = Partie("ab", gebiet=Spielgebiet(area))
     drin, loch = {"lon": 9.03, "lat": 47.03}, {"lon": 9.015, "lat": 47.015}
-    p.tue("spiel_starten", "a1", ort=drin, reihenfolge=["a", "b"])
-    p.tue("hier_verstecken", "a1", ort=drin)
-    p.warte(minutes=p.z.regeln.versteckzeit_min)
-    p.finden()
-    p.warte(minutes=1)
-    p.tue("regeln_aendern", "a1", regeln=p.z.regeln.als_json() | {"rundenstart": "absetzen"})
-    p.tue("runde_starten", "b1")
+    weit_weg = {"lon": 10, "lat": 48}
+
+    def bis_zur_zweiten_runde(area):
+        p = Partie("ab", gebiet=Spielgebiet(area))
+        p.tue("spiel_starten", "a1", ort=drin, reihenfolge=["a", "b"])
+        p.tue("hier_verstecken", "a1", ort=drin)
+        p.warte(minutes=p.z.regeln.versteckzeit_min)
+        p.finden()
+        p.warte(minutes=1)
+        return p, p.z.regeln.als_json() | {"rundenstart": "absetzen"}
+
+    p, mit_fahrt = bis_zur_zweiten_runde(area)
+    with abgelehnt("absetzen_gebiet_alt"):
+        p.tue("regeln_aendern", "a1", regeln=mit_fahrt)
+    p.tue("regeln_aendern", "a1", regeln=mit_fahrt | {"rundenstart": "sofort"})
+    p.tue("runde_starten", "b1", ort=drin)
+    assert p.z.phase == zs.VERSTECKEN
+
+    # Changed to rides before this was refused: still never a start point outside
+    p = Partie("ab", rundenstart="absetzen", gebiet=Spielgebiet(area)).ohne_start()
+    for wo in (weit_weg, loch):
+        with abgelehnt("absetzen_ausserhalb"):
+            p.tue("hier_absetzen", "a1", ort=wo)
     assert p.z.phase == zs.ANFAHRT
+    p.tue("hier_absetzen", "a1", ort=drin)
+    assert p.z.runde.startpunkt == drin
+
+    # An area that knows its excluded parts can change between the rounds
+    ausgenommen = {"type": "MultiPolygon", "coordinates": [[viereck(9.01, 47.01, 0.01)]]}
+    p, mit_fahrt = bis_zur_zweiten_runde(area | {"ausgenommen": ausgenommen})
+    p.tue("regeln_aendern", "a1", regeln=mit_fahrt)
+    p.tue("runde_starten", "b1")
+    with abgelehnt("absetzen_ausserhalb"):
+        p.tue("hier_absetzen", "b1", ort=weit_weg)
     p.tue("hier_absetzen", "b1", ort=loch)
     assert p.z.runde.startpunkt == loch
     with abgelehnt("ort_nicht_erlaubt"):
