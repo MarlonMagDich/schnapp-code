@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:schnapp/gestaltung/signal.dart';
@@ -53,16 +56,79 @@ enum MitteilungsAktion { oeffnen, frage, foto, antwort, karten, fund, chat }
 /// Ids on the phone, one per subject, so that a newer notification takes the place of the older one; `THEMEN` on
 /// the server.
 abstract final class Thema {
+  static const frage = 1;
+  static const antwort = 2;
+  static const fluch = 3;
   static const zone = 4;
+  static const sucher = 5;
+  static const fund = 6;
+  static const runde = 7;
+  static const pause = 8;
+  static const regeln = 9;
   static const chatTeam = 10;
   static const chatAlle = 11;
+  static const ortung = 12;
+  static const notfall = 13;
   static const zeitVersteck = 20;
+
+  /// Stands for the reminders of all questions; each one has the number of its question as id.
   static const zeitFrage = 21;
 
-  static const Set<int> geplant = {zeitVersteck, zeitFrage};
-  static const Set<int> alle = {
-    ...{1, 2, 3, zone, 5, 6, 7, 8, 9, chatTeam, chatAlle, 12, 13},
-    ...geplant,
+  /// What the server sends; planned ones are not among them.
+  static const Set<int> gesendet = {
+    ...{frage, antwort, fluch, zone, sucher, fund, runde, pause, regeln},
+    ...{chatTeam, chatAlle, ortung, notfall},
+  };
+
+  static const _fragen = 0x10000000;
+
+  /// Opaque number of a question; `fragennummer` on the server works out the same.
+  static int nummer(String spiel, int runde, String fuer, int nr) {
+    final summe = sha256.convert(utf8.encode('$spiel/$runde/$fuer/$nr'));
+    return _fragen + int.parse('$summe'.substring(0, 7), radix: 16);
+  }
+
+  /// Whether taking away [thema] also means the notification [id].
+  static bool meint(int thema, int id) =>
+      id == thema || thema == zeitFrage && id >= _fragen;
+
+  /// The subject a visible event belongs to if it notifies somebody (`FOLGEN` on the server).
+  static const Map<String, int> jeEreignis = {
+    'regeln_geaendert': regeln,
+    'runde_begonnen': runde,
+    'abgesetzt': runde,
+    'absetzen_zurueckgenommen': runde,
+    'ortung_still': ortung,
+    'mitte_gesetzt': runde,
+    'versteckzeit_verlaengert': runde,
+    'suche_begonnen': runde,
+    'zone_verlassen': zone,
+    'versteckzeit_steht': zone,
+    'sucher_in_zone': sucher,
+    'endphase_begonnen': sucher,
+    'endphase_vorbei': sucher,
+    'platz_verlassen': zone,
+    'frage_gestellt': frage,
+    'antwort_gesendet': antwort,
+    'karten_gezogen': frage,
+    'frage_vetiert': antwort,
+    'frage_verfallen': antwort,
+    'umzug_begonnen': runde,
+    'fluch_verhaengt': fluch,
+    'fluch_beendet': fluch,
+    'fund_gemeldet': fund,
+    'fund_bestritten': fund,
+    'fund_verworfen': fund,
+    'fund_bestaetigt': fund,
+    'schluss_erreicht': fund,
+    'runde_beendet': runde,
+    'spiel_beendet': runde,
+    'pause_begonnen': pause,
+    'pause_beendet': pause,
+    'nachtruhe_begonnen': pause,
+    'nachtruhe_beendet': pause,
+    'notfall_ausgeloest': notfall,
+    'notfall_beendet': notfall,
   };
 }
 
@@ -77,6 +143,12 @@ class const Mitteilung({
 
   /// The own team hides: no sound.
   final bool leise = false,
+
+  /// Somebody needs help: sounds whatever the settings say, also in the hiding place.
+  final bool alarm = false,
+
+  /// Number of the question it is about, see [Thema.nummer].
+  final int? frage,
 }) {
   /// From a push message; null: only tidies up, or comes from a newer server.
   static Mitteilung? von(Map<String, dynamic> daten) {
@@ -93,8 +165,14 @@ class const Mitteilung({
           MitteilungsAktion.values.asNameMap()[daten['aktion']] ??
           MitteilungsAktion.oeffnen,
       leise: daten['leise'] == '1',
+      alarm: daten['alarm'] == '1',
+      frage: int.tryParse('${daten['frage']}'),
     );
   }
+
+  /// Grows with every message of the server; null: from an older one.
+  static int? folge(Map<String, dynamic> daten) =>
+      int.tryParse('${daten['folge']}');
 
   /// Subjects a push message declares out of date.
   static Set<int> ueberholt(Map<String, dynamic> daten) => {
@@ -114,16 +192,14 @@ class const Kanal(
     Schalter schalter,
     SignalEinstellung e, {
     required bool leise,
-  }) => Kanal(
-    schalter,
-    ton: e.ton && (!leise || e.tonImVersteck || schalter == Schalter.notfall),
-    vibration: e.vibration,
-  );
+    bool alarm = false,
+  }) => Kanal(schalter, ton: alarm || e.ton && !leise, vibration: e.vibration);
 
-  /// All the settings need: for outside and for the hiding place.
+  /// All the settings need: for outside, for the hiding place and for the alarm.
   static Set<Kanal> alle(SignalEinstellung e) => {
     for (final s in Schalter.values)
       for (final leise in const [false, true]) Kanal.von(s, e, leise: leise),
+    Kanal.von(Schalter.notfall, e, leise: false, alarm: true),
   };
 
   static const vorsatz = 'spiel_';

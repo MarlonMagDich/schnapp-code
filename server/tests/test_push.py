@@ -294,9 +294,10 @@ def test_nothing_but_a_fixed_text_and_the_game(art):
     a, bis = ARTEN[art], int(time.time()) + push.HALTBAR
     fest = {"spiel": str(SPIEL), "art": art, "nr": str(THEMEN[a.thema]), "schalter": a.schalter}
     fest |= {"aktion": a.aktion, "weg": "1,2"}
+    alarm = {"alarm": "1"} if art == "notfall" else {}
     n = push.nachricht(handy(), art, SPIEL, bis, {"antwort", "frage"}, leise=True)["message"]
     assert set(n) == {"fid", "data", "android"} and set(n["android"]) == {"priority", "ttl"}
-    assert n["data"] == fest | {"titel": a.titel, "text": a.text, "leise": "1"}
+    assert n["data"] == fest | {"titel": a.titel, "text": a.text, "leise": "1"} | alarm
     n = push.nachricht(handy("ios"), art, SPIEL, bis, {"antwort", "frage"}, leise=True)["message"]
     assert set(n) == {"fid", "data", "apns"} and n["data"] == fest
     assert set(n["apns"]) == {"headers", "payload"} and set(n["apns"]["payload"]) == {"aps"}
@@ -307,7 +308,7 @@ def test_nothing_but_a_fixed_text_and_the_game(art):
         "content-available": 1,
         "category": a.aktion,
         "thread-id": str(SPIEL),
-        "sound": "notfall.wav" if art.startswith("notfall") else "stille.wav",
+        "sound": "notfall.wav" if art == "notfall" else "stille.wav",
     }
     assert n["apns"]["headers"]["apns-collapse-id"] in ZAHLEN
 
@@ -323,9 +324,9 @@ def test_sound_of_an_iphone():
     klang = lambda art, leise=False, **mehr: handy("ios", **mehr).klang(ARTEN[art], leise)  # noqa: E731
     assert klang("frage") == "frage.wav" and klang("zone_verlassen") == "zoneVerlassen.wav"
     assert klang("frage", leise=True) == "stille.wav" == klang("frage", ton=False)
-    assert klang("frage", leise=True, ton_im_versteck=True) == "frage.wav"
     assert klang("frage", leise=True, vibration=False) is None
-    assert klang("notfall", leise=True) == "notfall.wav" and klang("notfall", ton=False) == "stille.wav"
+    assert klang("notfall", leise=True, ton=False, vibration=False) == "notfall.wav"
+    assert klang("notfall_vorbei", leise=True) == "stille.wav"  # the alarm is over, the hiding place is not
 
 
 async def test_switched_off_on_the_phone(client, firebase, konten, dienst):  # noqa: F811
@@ -340,7 +341,7 @@ async def test_switched_off_on_the_phone(client, firebase, konten, dienst):  # n
     assert await dienst.senden([konten["u1"]], "chat_alle", SPIEL, ["zone"]) == 1
     assert firebase.pushes.pop()["message"]["data"] == {"spiel": str(SPIEL), "weg": "4"}
     assert await dienst.senden([konten["u1"]], "notfall", SPIEL) == 1
-    assert firebase.pushes.pop()["message"]["apns"]["payload"]["aps"]["sound"] == "stille.wav"
+    assert firebase.pushes.pop()["message"]["apns"]["payload"]["aps"]["sound"] == "notfall.wav"
     assert await dienst.senden([konten["u1"]], "pause", SPIEL) == 1
     # Switched on again
     assert await melden(client, firebase, "u1", "s1", "ios") == 204

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from schnapp.live import sichtbar
+from schnapp.mitteilungen import marke
 from schnapp.spiel.zustand import Ereignis, Zustand
 
 
@@ -31,7 +32,9 @@ class Strom:
             if not spieler.aktiv and not (e.art == "spieler_gegangen" and e.spieler == wer):
                 continue
             if spieler.team not in gefiltert:
-                gefiltert[spieler.team] = sichtbar.nachricht(self.z, e, spieler.team)
+                n = sichtbar.nachricht(self.z, e, spieler.team)
+                # The same name as in the notification, so that the phone tells it only once
+                gefiltert[spieler.team] = None if n is None else {**n, "marke": marke(e)}
             if (n := gefiltert[spieler.team]) is not None:
                 self._nachrichten.setdefault(wer, []).append(n)
 

@@ -82,6 +82,21 @@ class Antwort {
   func verbinden(_ bote: FlutterBinaryMessenger) {
     let kanal = FlutterMethodChannel(name: "schnapp/antwort", binaryMessenger: bote)
     kanal.setMethodCallHandler { [weak self] ruf, ergebnis in
+      if ruf.method == "gezeigt" {
+        UNUserNotificationCenter.current().getDeliveredNotifications { liste in
+          let pushs = liste.filter { $0.request.trigger is UNPushNotificationTrigger }
+          let daten = pushs.map { push -> [String: String] in
+            let info = push.request.content.userInfo
+            var werte: [String: String] = [:]
+            for name in ["spiel", "nr", "marke"] {
+              if let wert = info[name] as? String { werte[name] = wert }
+            }
+            return werte
+          }
+          DispatchQueue.main.async { ergebnis(daten) }
+        }
+        return
+      }
       guard ruf.method == "abholen" else { return ergebnis(FlutterMethodNotImplemented) }
       self?.bereit = true
       ergebnis(self?.wartet)

@@ -93,3 +93,36 @@ async def test_what_piles_up_is_put_together(gruppe, post, monkeypatch):  # noqa
     weiter.set()
     await warten(lambda: not gruppe.app.state.bote._post)
     assert [art for art, _ in post("b") if art] == ["runde", "pause", "weiter"]
+
+
+async def test_same_name_in_message_and_connection(gruppe, post, firebase):  # noqa: F811
+    """The phone recognises what it has told already, and what is older than the last message."""
+    await gruppe.starten()
+    assert (await gruppe.a.tue("pausieren"))["ok"]
+    assert (
+        await gruppe.a.tue("chat_senden", id="5b0c5c0e-6b1c-4a52-8a5e-0c6b3b0f5a12", an="alle", text="x")
+    )["ok"]
+    await warten(lambda: [art for art, _ in post("b") if art] == ["runde", "pause", "chat_alle"])
+    daten = [p["message"]["data"] for p in firebase.pushes if p["message"]["fid"] == "b"]
+    await gruppe.b.bis(lambda: any(e["art"] == "pause_begonnen" for e in gruppe.b.liste))
+    live = {e["art"]: e["marke"] for e in gruppe.b.liste}
+    assert len(set(live.values())) == len(live)
+    marken = {d["art"]: d["marke"] for d in daten if "art" in d}
+    assert marken == {
+        "runde": live["runde_begonnen"],
+        "pause": live["pause_begonnen"],
+        "chat_alle": "5b0c5c0e-6b1c-4a52-8a5e-0c6b3b0f5a12",
+    }
+    folgen = [int(d["folge"]) for d in daten]
+    assert folgen == sorted(set(folgen))
+
+
+async def test_only_the_alarm_sounds_in_the_hiding_place(gruppe, post, firebase):  # noqa: F811
+    await gruppe.starten()
+    assert (await gruppe.a.tue("hier_verstecken", ort=HIER | {"genauigkeit_m": 5}))["ok"]
+    assert (await gruppe.b.tue("notfall_ausloesen", ort=HIER | {"genauigkeit_m": 5}))["ok"]
+    assert (await gruppe.b.tue("chat_senden", an="alle", text="Hilfe"))["ok"]
+    await warten(lambda: {"notfall", "chat_alle"} <= {art for art, _ in post("a")})
+    daten = {d["art"]: d for p in firebase.pushes if "art" in (d := p["message"]["data"])}
+    assert daten["notfall"]["alarm"] == "1" and "alarm" not in daten["chat_alle"]
+    assert daten["chat_alle"]["leise"] == "1"

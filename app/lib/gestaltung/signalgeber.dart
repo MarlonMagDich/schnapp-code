@@ -91,7 +91,7 @@ class Signalgeber {
     _bis = jetzt.add(signal.laenge);
     final e = einstellung();
     if (e.vibration) unawaited(_sicher(() => motor.vibrieren(signal)));
-    final laut = e.lautstaerkeJetzt;
+    final laut = e.lautstaerkeFuer(signal);
     if (laut > 0) {
       unawaited(_sicher(() => lautsprecher.spielen(signal, laut)));
     }

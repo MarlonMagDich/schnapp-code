@@ -203,7 +203,7 @@ class _FotoKnopfState extends ConsumerState<FotoKnopf> {
   /// „Foto aufnehmen“ was tapped in a notification. A curse that wants a photo is no question.
   void _gewuenscht() {
     if (!mounted || widget.gesperrt || _kamera || widget.adresse.fluch) return;
-    if (ref.read(fotoWunschProvider) != widget.adresse.spiel) return;
+    if (ref.read(fotoWunschProvider) != widget.adresse.nummer) return;
     ref.read(fotoWunschProvider.notifier).erledigt();
     final schon = ref
         .read(fotoAusgangProvider)

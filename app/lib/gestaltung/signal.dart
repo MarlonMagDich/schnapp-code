@@ -142,6 +142,15 @@ class SignalEinstellung {
   double get lautstaerkeJetzt =>
       ton && (!versteckt || tonImVersteck) ? lautstaerke.clamp(0, 1) : 0;
 
+  /// A call for help sounds whatever is set here (D-50).
+  double lautstaerkeFuer(Signal signal) => switch (signal) {
+    Signal.notfall =>
+      lautstaerke > 0
+          ? lautstaerke.clamp(0, 1)
+          : const SignalEinstellung().lautstaerke,
+    _ => lautstaerkeJetzt,
+  };
+
   SignalEinstellung copyWith({
     bool? ton,
     double? lautstaerke,

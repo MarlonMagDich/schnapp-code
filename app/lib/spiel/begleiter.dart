@@ -16,6 +16,7 @@ import 'package:schnapp/live/live_anbieter.dart';
 import 'package:schnapp/live/live_verbindung.dart';
 import 'package:schnapp/live/schnittstelle.g.dart';
 import 'package:schnapp/live/speicher.dart';
+import 'package:schnapp/mitteilung/buch.dart';
 import 'package:schnapp/mitteilung/erinnerungen.dart';
 import 'package:schnapp/mitteilung/mitteilung.dart';
 import 'package:schnapp/mitteilung/mitteilungen.dart';
@@ -103,7 +104,11 @@ class _WacheState extends ConsumerState<_Wache> {
   bool _notfall = false;
 
   /// Unread messages as last told by a signal; null: nothing read from the phone yet.
-  int? _ungelesen;
+  ({int team, int alle})? _ungelesen;
+
+  /// The view told last, and the newest event of each subject that came with it.
+  SpielSicht? _gelesen;
+  Map<int, String> _neues = const {};
   late final Ortung _ortung;
   late final SignalEinstellungen _signal;
   late final Erinnerungen _erinnerungen;
@@ -153,9 +158,15 @@ class _WacheState extends ConsumerState<_Wache> {
         text: t.spielMitteilungText,
       ),
     );
-    if (stand.netz != Netz.verbunden) _mitteilungen.getrennt();
     final sicht = stand.sicht;
     if (sicht == null) return;
+    _neues = identical(sicht, _gelesen)
+        ? const {}
+        : {
+            for (final (art, marke) in stand.neues)
+              ?Thema.jeEreignis[art]: marke,
+          };
+    _gelesen = sicht;
     if (stand.netz != Netz.beendet) {
       ref.read(kontoProvider.notifier).imSpiel(an: spielLaeuft(stand));
     }
@@ -168,14 +179,8 @@ class _WacheState extends ConsumerState<_Wache> {
       _ => true,
     };
     final gefunden = sicht.phase == 'gefunden';
-    final notfall = notfallLaeuft(stand);
     _signal.verstecken(
-      an:
-          !notfall &&
-          !gefunden &&
-          platz &&
-          team != null &&
-          team == sicht.runde?['team'],
+      an: !gefunden && platz && team != null && team == sicht.runde?['team'],
     );
     _erinnerungen.folgen(widget.spiel, stand);
     _notfallMelden(sicht, stand.konto);
@@ -190,8 +195,15 @@ class _WacheState extends ConsumerState<_Wache> {
       unawaited(ref.read(fotoAusgangProvider.notifier).jetztVersuchen());
     }
     _verbunden = verbunden;
-    if (verbunden) _mitteilungen.aufgeholt();
   }
+
+  Ereignis _ereignis(int thema, String marke) =>
+      (spiel: widget.spiel, thema: thema, marke: marke);
+
+  /// What a signal about [thema] tells; a notification may have told it already.
+  List<Ereignis> _von(int thema) => [
+    if (_neues[thema] case final marke?) _ereignis(thema, marke),
+  ];
 
   /// Everybody hears a call for help, also the hiders and whoever opens the app only now; the caller already has.
   void _notfallMelden(SpielSicht sicht, String? konto) {
@@ -204,7 +216,9 @@ class _WacheState extends ConsumerState<_Wache> {
     _rufe = sicht.notfall == null ? const {} : {...alt, ...rufe};
     final signale = ref.read(spielSignaleProvider);
     if (rufe.difference(alt).isEmpty) {
-      if (_notfall && sicht.notfall == null) signale.geben(Signal.hinweis);
+      if (_notfall && sicht.notfall == null) {
+        signale.geben(Signal.hinweis, von: _von(Thema.notfall));
+      }
       _notfall = sicht.notfall != null;
       return;
     }
@@ -224,7 +238,7 @@ class _WacheState extends ConsumerState<_Wache> {
         ),
       );
     // Not only with the stage: that shows nothing in the background
-    signale.geben(Signal.notfall);
+    signale.geben(Signal.notfall, von: _von(Thema.notfall));
   }
 
   /// The drop is for everybody, hiders too: from now on the time runs. Taken back: only a hint.
@@ -237,7 +251,7 @@ class _WacheState extends ConsumerState<_Wache> {
     }
     final signale = ref.read(spielSignaleProvider);
     if (neu.faehrt) {
-      signale.geben(Signal.hinweis);
+      signale.geben(Signal.hinweis, von: _von(Thema.runde));
       return;
     }
     final t = Texte.of(context);
@@ -261,7 +275,7 @@ class _WacheState extends ConsumerState<_Wache> {
           ),
         );
     // Not only with the stage: that shows nothing in the background
-    signale.geben(Signal.rundenstart);
+    signale.geben(Signal.rundenstart, von: _von(Thema.runde));
   }
 
   /// Hiders hear a new question, seekers a new answer.
@@ -284,10 +298,10 @@ class _WacheState extends ConsumerState<_Wache> {
     final signale = ref.read(spielSignaleProvider);
     if (versteckt) {
       if (neu.offen.difference(alt.offen).isNotEmpty) {
-        signale.geben(Signal.frage);
+        signale.geben(Signal.frage, von: _von(Thema.frage));
       }
     } else if (neu.antworten > alt.antworten) {
-      signale.geben(Signal.antwort);
+      signale.geben(Signal.antwort, von: _von(Thema.antwort));
     }
   }
 
@@ -311,7 +325,7 @@ class _WacheState extends ConsumerState<_Wache> {
     final t = Texte.of(context);
     final signale = ref.read(spielSignaleProvider);
     if (neu.umzug && !alt.umzug) {
-      signale.geben(Signal.hinweis);
+      signale.geben(Signal.hinweis, von: _von(Thema.runde));
       final name =
           teamsAus(sicht)
               .where((x) => x.id == runde?['team'])
@@ -335,19 +349,19 @@ class _WacheState extends ConsumerState<_Wache> {
     }
     if (versteckt) {
       if (neu.ziehungen.difference(alt.ziehungen).isNotEmpty) {
-        signale.geben(Signal.karte);
+        signale.geben(Signal.karte, von: _von(Thema.frage));
       }
       return;
     }
     final frisch = neu.flueche.difference(alt.flueche);
     if (frisch.isEmpty) {
       if (alt.flueche.difference(neu.flueche).isNotEmpty) {
-        signale.geben(Signal.hinweis);
+        signale.geben(Signal.hinweis, von: _von(Thema.fluch));
       }
       return;
     }
     // Not only with the stage: that shows nothing in the background
-    signale.geben(Signal.fluch);
+    signale.geben(Signal.fluch, von: _von(Thema.fluch));
     for (final f in flueche) {
       if (frisch.contains(f.nr)) {
         ref.read(buehneProvider).zeigen(fluchAuftritt(t, f.karte));
@@ -381,7 +395,7 @@ class _WacheState extends ConsumerState<_Wache> {
     if (frisch.isNotEmpty) {
       _schnapp(t, sicht, team, frisch, alt.gefunden);
     } else if (neu.phase == 'endphase' && alt.phase != 'endphase') {
-      signale.geben(Signal.endphase);
+      signale.geben(Signal.endphase, von: _von(Thema.sucher));
       // Seekers at the edge of the zone go in and out: the big moment only once per round
       if (_endphaseGezeigt != neu.runde) {
         buehne.zeigen(endphaseAuftritt(t, versteckt: versteckt));
@@ -390,16 +404,28 @@ class _WacheState extends ConsumerState<_Wache> {
     } else if (neu.runde == alt.runde) {
       if (neu.funde.difference(alt.funde).isNotEmpty) {
         // The hiders have to answer
-        signale.geben(versteckt ? Signal.frage : Signal.hinweis);
+        signale.geben(
+          versteckt ? Signal.frage : Signal.hinweis,
+          von: _von(Thema.fund),
+        );
       } else if (alt.funde.length > neu.funde.length ||
           alt.phase == 'endphase' && neu.phase == 'suchen' ||
           neu.weg && !alt.weg) {
-        signale.geben(Signal.hinweis);
+        signale.geben(
+          Signal.hinweis,
+          von: [
+            if (alt.funde.length > neu.funde.length) ..._von(Thema.fund),
+            if (alt.phase == 'endphase' && neu.phase == 'suchen')
+              ..._von(Thema.sucher),
+            if (neu.weg && !alt.weg) ..._von(Thema.zone),
+          ],
+        );
       }
     }
     if (neu.phase == 'ende' && alt.phase != 'ende') {
       final satz = siegerSatz(t, sicht, team);
       if (satz == null) return;
+      final ende = _von(Thema.runde);
       buehne.zeigen(
         ehrungAuftritt(
           t,
@@ -407,7 +433,7 @@ class _WacheState extends ConsumerState<_Wache> {
           plaetze: wertungAus(sicht),
           punkte: mitPunkten(sicht),
           // After the last find: both together would be noise
-          beiBeginn: () => signale.geben(Signal.sieg),
+          beiBeginn: () => signale.geben(Signal.sieg, von: ende),
         ),
       );
     }
@@ -452,7 +478,9 @@ class _WacheState extends ConsumerState<_Wache> {
           ),
         );
     // Not only with the stage: that shows nothing in the background
-    ref.read(spielSignaleProvider).geben(Signal.gefunden);
+    ref
+        .read(spielSignaleProvider)
+        .geben(Signal.gefunden, von: _von(Thema.fund));
   }
 
   /// In the pocket only the vibration tells: zone set, edge close, outside. The words are in the view.
@@ -475,7 +503,7 @@ class _WacheState extends ConsumerState<_Wache> {
       unawaited(_mitteilungen.entfernen(const [Thema.zone]));
     }
     if (neu.draussen && !alt.draussen) {
-      signale.geben(Signal.zoneVerlassen);
+      signale.geben(Signal.zoneVerlassen, von: _von(Thema.zone));
       _zoneMitteilen();
     } else if (neu.rand && !alt.rand && !alt.draussen) {
       // Only this phone knows: no notification tells it
@@ -483,7 +511,7 @@ class _WacheState extends ConsumerState<_Wache> {
         ref.read(signalgeberProvider).geben(Signal.hinweis);
       }
     } else if (runde?['mitte'] != null && neu.mitte != alt.mitte) {
-      signale.geben(Signal.hinweis);
+      signale.geben(Signal.hinweis, von: _von(Thema.runde));
     }
   }
 
@@ -535,7 +563,8 @@ class _WacheState extends ConsumerState<_Wache> {
 
   void _anzaehlen(SpielSicht sicht) {
     final t = Texte.of(context);
-    final signale = ref.read(spielSignaleProvider);
+    // One event, several signals
+    final geben = ref.read(spielSignaleProvider).gruppe(_von(Thema.runde));
     final team = teamsAus(sicht)
         .where((team) => team.id == sicht.runde?['team'])
         .firstOrNull;
@@ -553,7 +582,7 @@ class _WacheState extends ConsumerState<_Wache> {
           bau: (_, lauf) => Startzahlen(
             lauf,
             beiZahl: () {
-              signale.geben(Signal.countdown);
+              geben(Signal.countdown);
             },
           ),
         ),
@@ -561,7 +590,7 @@ class _WacheState extends ConsumerState<_Wache> {
       ..zeigen(
         Auftritt(
           ansage: '${t.startLos} ${satz ?? ''}',
-          beiBeginn: () => signale.geben(Signal.rundenstart),
+          beiBeginn: () => geben(Signal.rundenstart),
           bau: (context, lauf) => Moment(
             lauf: lauf,
             farbe: team?.zeichen.farbe(context) ?? Farben.of(context).akzent,
@@ -574,16 +603,31 @@ class _WacheState extends ConsumerState<_Wache> {
   }
 
   void _chatMelden(List<Nachricht> chat) {
-    final neu = ungelesen(
+    final neue = ungelesene(
       chat,
       eigenesTeam(_live.stand.value),
       ref.read(spielDatenProvider(widget.spiel)).value?.blockiert ?? const {},
     );
+    final neu = gezaehlt(neue);
     final zahl = neu.team + neu.alle;
-    if (_ungelesen case final alt? when zahl > alt) {
-      ref.read(spielSignaleProvider).geben(Signal.hinweis);
+    if (_ungelesen case final alt? when zahl > alt.team + alt.alle) {
+      // The newest message of each chat with something new
+      List<Ereignis> letzte(int thema, {required bool team}) {
+        final n = neue.where((n) => (n.team != null) == team).lastOrNull;
+        return n == null ? const [] : [_ereignis(thema, n.id)];
+      }
+
+      ref
+          .read(spielSignaleProvider)
+          .geben(
+            Signal.hinweis,
+            von: [
+              if (neu.team > alt.team) ...letzte(Thema.chatTeam, team: true),
+              if (neu.alle > alt.alle) ...letzte(Thema.chatAlle, team: false),
+            ],
+          );
     }
-    _ungelesen = zahl;
+    _ungelesen = neu;
   }
 
   @override
@@ -593,6 +637,7 @@ class _WacheState extends ConsumerState<_Wache> {
     });
     ref.listen(ortungProvider.select((o) => o.lage), (_, _) {
       final sicht = _live.stand.value.sicht;
+      _neues = const {};
       if (sicht != null) _zoneMelden(sicht);
     });
     return const SizedBox.shrink();

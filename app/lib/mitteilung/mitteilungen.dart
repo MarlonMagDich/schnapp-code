@@ -8,6 +8,7 @@ import 'package:schnapp/gestaltung/signalgeber.dart';
 import 'package:schnapp/l10n/texte.dart';
 import 'package:schnapp/live/push_anmeldung.dart';
 import 'package:schnapp/mitteilung/ausgabe.dart';
+import 'package:schnapp/mitteilung/buch.dart';
 import 'package:schnapp/mitteilung/mitteilung.dart';
 import 'package:schnapp/spiel/bereitschaft.dart';
 
@@ -47,24 +48,22 @@ final mitteilungenProvider = Provider<Mitteilungen>((ref) {
 
 /// Decides who speaks, so that nothing is heard twice: in front the app, otherwise the notification.
 class Mitteilungen {
-  new(this._ref, {this._jetzt = DateTime.now}) {
+  new(this._ref) {
     _leben = AppLifecycleListener(onStateChange: _wechsel);
   }
 
-  /// So long after the app was opened again it learns what the notifications have already told.
-  static const _nachholen = Duration(seconds: 5);
-
   final Ref _ref;
-  final DateTime Function() _jetzt;
   late final AppLifecycleListener _leben;
   final List<StreamSubscription<Object?>> _abos = [];
   final _getippt = StreamController<Getippt>.broadcast();
   final List<Getippt> _wartend = [];
 
   bool _vorn = true;
-  DateTime? _seit;
-  bool _getrennt = false;
 
+  /// What an iPhone has shown by itself is being written down, then cleared.
+  Future<void> _abgleich = Future.value();
+
+  MitteilungsBuch get _buch => _ref.read(mitteilungsBuchProvider);
   MitteilungsAusgabe get _ausgabe => _ref.read(mitteilungsAusgabeProvider);
   final Texte _t = lookupTexte(const Locale('de'));
 
@@ -75,22 +74,39 @@ class Mitteilungen {
 
   bool get _erlaubt => _ref.read(mitteilungsErlaubnisProvider).value ?? false;
 
-  bool get _holtNach {
-    final seit = _seit;
-    return _getrennt || seit != null && _jetzt().difference(seit) < _nachholen;
+  /// True: notifications tell what happens now; the app keeps silent. Without the permission the app vibrates
+  /// in the background as well as it can.
+  bool get sprechen => _erlaubt && !_vorn;
+
+  /// Whether the app has to tell these events: true unless notifications have told all of them. From then on
+  /// they count as told, so that a late message does not repeat them.
+  Future<bool> nochZuSagen(List<Ereignis> ereignisse) async {
+    var neu = false;
+    try {
+      await _abgleich;
+      for (final e in ereignisse) {
+        // Without the permission nobody has seen the notification
+        if (_erlaubt && await _buch.kennt(e)) continue;
+        neu = true;
+        await _buch.gesagt(e);
+      }
+    } on Object catch (fehler) {
+      debugPrint('Notifications: ${fehler.runtimeType}');
+      return true;
+    }
+    return neu;
   }
 
-  /// True: notifications tell, or have told, what happens now; the app keeps silent. Without the permission
-  /// the app vibrates in the background as well as it can.
-  bool get sprechen => _erlaubt && (!_vorn || _holtNach);
+  /// The app is in front: clears what is shown, after writing down what it was about.
+  void _aufraeumen() => _abgleich = _sicher(() async {
+    for (final daten in await _ausgabe.gezeigtePushs()) {
+      await _merken(daten);
+    }
+  }).then((_) => _sicher(() => _ausgabe.entfernen(Thema.gesendet)));
 
-  /// The game is not connected: if that is so right after opening, all of what comes next is old.
-  void getrennt() {
-    if (_vorn && _seit != null && _holtNach) _getrennt = true;
+  Future<void> _merken(Map<String, dynamic> daten) async {
+    if (MitteilungsBuch.ereignis(daten) case final e?) await _buch.gesagt(e);
   }
-
-  /// The view of the game is up to date and has been told.
-  void aufgeholt() => _getrennt = false;
 
   /// Once, when the app starts.
   Future<void> starten() async {
@@ -104,25 +120,29 @@ class Mitteilungen {
         unawaited(_ref.read(pushProvider).einstellungenMelden());
       });
     final push = _ref.read(pushProvider);
-    _abos.add(push.geoeffnet.listen(_vonPush));
-    await _sicher(() async {
-      await _ausgabe.einrichten(
+    _abos
+      ..add(push.geoeffnet.listen(_vonPush))
+      ..add(
+        push.vorn.listen(
+          (daten) => unawaited(_sicher(() => _buch.gesehen(daten))),
+        ),
+      );
+    await _sicher(
+      () => _ausgabe.einrichten(
         _t,
         _ref.read(signalEinstellungProvider),
         getippt: melden,
-      );
-      await _ausgabe.entfernen(_gezeigt);
-    });
+      ),
+    );
+    _aufraeumen();
+    unawaited(_sicher(() => _buch.aufraeumen()));
     await _sicher(() async {
       if (await push.startNachricht() case final daten?) _vonPush(daten);
     });
   }
 
-  static (bool, bool, bool)? _klang(SignalEinstellung? e) =>
-      e == null ? null : (e.ton, e.vibration, e.tonImVersteck);
-
-  /// Planned ones stay until the plan changes.
-  static final Set<int> _gezeigt = Thema.alle.difference(Thema.geplant);
+  static (bool, bool)? _klang(SignalEinstellung? e) =>
+      e == null ? null : (e.ton, e.vibration);
 
   void _wechsel(AppLifecycleState zustand) {
     final vorn =
@@ -130,10 +150,8 @@ class Mitteilungen {
         zustand == AppLifecycleState.inactive;
     if (vorn == _vorn) return;
     _vorn = vorn;
-    _getrennt = false;
     if (!vorn) return;
-    _seit = _jetzt();
-    unawaited(_sicher(() => _ausgabe.entfernen(_gezeigt)));
+    _aufraeumen();
     unawaited(_ref.read(mitteilungsErlaubnisProvider.notifier).neuLesen());
     unawaited(_ref.read(pushProvider).nachmelden());
   }
@@ -142,12 +160,14 @@ class Mitteilungen {
   void _vonPush(Map<String, dynamic> daten) {
     final spiel = daten['spiel'];
     if (spiel is! String) return;
+    unawaited(_sicher(() => _merken(daten)));
     melden((
       spiel: spiel,
       aktion:
           MitteilungsAktion.values.asNameMap()[daten['aktion']] ??
           MitteilungsAktion.oeffnen,
       thema: int.tryParse('${daten['nr']}'),
+      frage: int.tryParse('${daten['frage']}'),
       text: null,
     ));
   }
@@ -196,9 +216,24 @@ class Mitteilungen {
 
 /// Signals of what happens in the game. For what fingers do here and now: `signalgeberProvider`.
 class SpielSignale(final Ref _ref) {
-  void geben(Signal signal) {
-    if (_ref.read(mitteilungenProvider).sprechen) return;
-    _ref.read(signalgeberProvider).geben(signal);
+  /// [von]: the events it is about, as far as a notification may have told them already.
+  void geben(Signal signal, {List<Ereignis> von = const []}) =>
+      gruppe(von)(signal);
+
+  /// For several signals about the same events.
+  void Function(Signal) gruppe(List<Ereignis> von) {
+    Future<bool>? zuSagen;
+    return (signal) {
+      final mitteilungen = _ref.read(mitteilungenProvider);
+      if (mitteilungen.sprechen) return;
+      final geber = _ref.read(signalgeberProvider);
+      if (von.isEmpty) return geber.geben(signal);
+      unawaited(
+        (zuSagen ??= mitteilungen.nochZuSagen(von)).then((neu) {
+          if (neu) geber.geben(signal);
+        }),
+      );
+    };
   }
 }
 

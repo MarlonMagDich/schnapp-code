@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,7 @@ import 'package:schnapp/gestaltung/signal.dart';
 import 'package:schnapp/l10n/texte.dart';
 import 'package:schnapp/live/live_verbindung.dart';
 import 'package:schnapp/live/schnittstelle.g.dart';
+import 'package:schnapp/mitteilung/buch.dart';
 import 'package:schnapp/mitteilung/erinnerungen.dart';
 import 'package:schnapp/mitteilung/hintergrund.dart';
 import 'package:schnapp/mitteilung/mitteilung.dart';
@@ -23,6 +26,8 @@ void main() {
   final t = lookupTexte(const Locale('de'));
 
   group('in the background', () {
+    late MitteilungsBuch buch;
+    setUp(() => buch = MitteilungsBuch(FluechtigeBuchAblage()));
     final frage = {
       'spiel': 's1',
       'nr': '1',
@@ -36,21 +41,83 @@ void main() {
     test('shows the message and takes away what is out of date', () async {
       final ausgabe = FalscheAusgabe()
         ..gezeigt[2] = Mitteilung.von({...frage, 'nr': '2'})!;
-      await verarbeiten(frage, ausgabe, FluechtigerMerker());
+      await verarbeiten(frage, ausgabe, FluechtigerMerker(), buch);
       expect(ausgabe.gezeigt.keys, [1]);
       // Twice the same message: still one notification
-      await verarbeiten(frage, ausgabe, FluechtigerMerker());
+      await verarbeiten(frage, ausgabe, FluechtigerMerker(), buch);
       expect(ausgabe.gezeigt.keys, [1]);
     });
 
     test('not what is switched off on this phone', () async {
       final ausgabe = FalscheAusgabe();
       final merker = FluechtigerMerker({'mitteilungen_aus': 'frage,notfall'});
-      await verarbeiten(frage, ausgabe, merker);
+      await verarbeiten(frage, ausgabe, merker, buch);
       expect(ausgabe.gezeigt, isEmpty);
       final notfall = {...frage, 'nr': '13', 'schalter': 'notfall'};
-      await verarbeiten(notfall, ausgabe, merker);
+      await verarbeiten(notfall, ausgabe, merker, buch);
       expect(ausgabe.gezeigt.keys, [13]);
+    });
+
+    Map<String, String> neu(int folge, Map<String, String> mehr) => {
+      'spiel': 's1',
+      'folge': '$folge',
+      ...mehr,
+    };
+    Map<String, String> alarm(int folge, String marke) => neu(folge, {
+      'nr': '4',
+      'schalter': 'zone',
+      'titel': marke,
+      'text': 'X',
+      'marke': marke,
+    });
+
+    test('in reverse order: only the newest of a subject counts', () async {
+      final ausgabe = FalscheAusgabe();
+      Future<void> kommt(Map<String, String> daten) =>
+          verarbeiten(daten, ausgabe, FluechtigerMerker(), buch);
+      // A late cleanup does not take away the newer alert
+      await kommt(alarm(5, 'e5'));
+      await kommt(neu(4, {'weg': '4'}));
+      expect(ausgabe.gezeigt[4]!.titel, 'e5');
+      // A late alert neither replaces it …
+      await kommt(alarm(3, 'e3'));
+      expect(ausgabe.gezeigt[4]!.titel, 'e5');
+      // … nor comes back after the cleanup
+      await kommt(neu(7, {'weg': '4'}));
+      await kommt(alarm(6, 'e6'));
+      expect(ausgabe.gezeigt, isEmpty);
+      await kommt(alarm(8, 'e8'));
+      expect(ausgabe.gezeigt[4]!.titel, 'e8');
+      // Other games and subjects have their own order
+      await kommt({...alarm(2, 'x'), 'nr': '5'});
+      await kommt({...alarm(1, 'y'), 'spiel': 's2'});
+      expect(ausgabe.gezeigt[5]!.titel, 'x');
+      expect(ausgabe.gezeigt[4]!.titel, 'y');
+    });
+
+    test('not what the app has told already', () async {
+      final ausgabe = FalscheAusgabe();
+      await buch.gesagt((spiel: 's1', thema: 4, marke: 'e1'));
+      await verarbeiten(alarm(1, 'e1'), ausgabe, FluechtigerMerker(), buch);
+      expect(ausgabe.gezeigt, isEmpty);
+      await verarbeiten(alarm(2, 'e2'), ausgabe, FluechtigerMerker(), buch);
+      expect(ausgabe.gezeigt.keys, [4]);
+      expect(await buch.kennt((spiel: 's1', thema: 4, marke: 'e2')), isTrue);
+    });
+
+    test('old games are forgotten', () async {
+      final ablage = FluechtigeBuchAblage();
+      var jetzt = DateTime(2027);
+      final b = MitteilungsBuch(ablage, jetzt: () => jetzt);
+      await b.gesagt((spiel: 's1', thema: 4, marke: 'a'));
+      await b.angewandt('s1', [4], jetzt.microsecondsSinceEpoch);
+      jetzt = jetzt.add(const Duration(days: 10));
+      await b.gesagt((spiel: 's2', thema: 4, marke: 'b'));
+      await b.aufraeumen();
+      expect(ablage.werte, hasLength(3));
+      jetzt = jetzt.add(const Duration(days: 5));
+      await b.aufraeumen();
+      expect(ablage.werte.keys, ['mitteilung/s2/4/m']);
     });
 
     test('an iPhone has shown it itself', () async {
@@ -58,7 +125,7 @@ void main() {
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final ausgabe = FalscheAusgabe()
         ..geplant[20] = (Mitteilung.von(frage)!, DateTime(2027));
-      await verarbeiten(frage, ausgabe, FluechtigerMerker());
+      await verarbeiten(frage, ausgabe, FluechtigerMerker(), buch);
       expect(ausgabe.gezeigt, isEmpty);
       expect(ausgabe.geplant, isEmpty);
     });
@@ -117,19 +184,23 @@ void main() {
       expect(plan(verstecken(), 31), isEmpty);
     });
 
-    test('questions: the next one, a photo earlier', () {
+    test('every question has its own, a photo earlier', () {
       Map<String, Object?> offen(Map<String, Object?> fragen) =>
           runde(versteckt: true, spielzeit: 0, mehr: {'fragen': fragen});
       final radar = {'nr': 1, 'art': 'radar', 'faellig_s': 600};
       final foto = {'nr': 2, 'art': 'foto', 'foto': true, 'faellig_s': 900};
-      expect(
-        plan(offen({'t2': radar, 't3': foto}), 0)[Thema.zeitFrage],
-        etwa(const Duration(minutes: 9)),
-      );
-      expect(
-        plan(offen({'t3': foto}), 0)[Thema.zeitFrage],
-        etwa(const Duration(minutes: 13)),
-      );
+      final p = plan(offen({'t2': radar, 't3': foto}), 0);
+      expect(p, hasLength(2));
+      final r = Thema.nummer('s1', 1, 't2', 1);
+      final f = Thema.nummer('s1', 1, 't3', 2);
+      expect(p[r], etwa(const Duration(minutes: 9)));
+      expect(p[f], etwa(const Duration(minutes: 13)));
+      expect(plan(offen({'t3': foto}), 0).keys, [f]);
+    });
+
+    test('number of a question as on the server', () {
+      // The same in `test_mitteilungen.py`
+      expect(Thema.nummer('s1', 1, 't2', 3), 321788492);
     });
 
     test('nothing while the clock stands', () {
@@ -173,6 +244,34 @@ void main() {
     await u.ende(tester);
   });
 
+  testWidgets('two questions: only the settled one loses its reminder', (
+    tester,
+  ) async {
+    final u = rundenUmgebung();
+    final ausgabe = u.umgebung.ausgabe;
+    // Left over from before the app was started again
+    final alt = Thema.nummer(spiel, 1, 't9', 9);
+    ausgabe.geplant[alt] = (
+      Mitteilung.von(const {'nr': '1', 'schalter': 'zeit'})!,
+      DateTime(2028),
+    );
+    Map<String, Object?> offen(Map<String, Object?> fragen) => {
+      ...runde(versteckt: true, mehr: {'fragen': fragen}),
+      'spieluhr': {'stand_s': 2400, 'seit': '2027-06-01T10:00:00Z'},
+    };
+    final eins = {'nr': 1, 'art': 'radar', 'faellig_s': 3000};
+    final zwei = {'nr': 2, 'art': 'radar', 'faellig_s': 3300};
+    await u.imSpiel(tester, offen({'t2': eins, 't3': zwei}));
+    final ids = [
+      Thema.nummer(spiel, 1, 't2', 1),
+      Thema.nummer(spiel, 1, 't3', 2),
+    ];
+    expect(ausgabe.geplant.keys, unorderedEquals(ids));
+    await u.aendere(tester, offen({'t3': zwei}));
+    expect(ausgabe.geplant.keys, [ids[1]]);
+    await u.ende(tester);
+  });
+
   testWidgets('in front the app speaks, else the notification', (tester) async {
     final u = rundenUmgebung();
     final ausgabe = u.umgebung.ausgabe;
@@ -187,7 +286,7 @@ void main() {
     await u.aendere(tester, runde(phase: 'endphase'));
     expect(u.motor.gefuehlt, isEmpty, reason: 'the server notifies');
 
-    // Opening the app clears them, and what is caught up on is not heard again
+    // Opening the app clears them
     ausgabe.gezeigt[5] = Mitteilung.von(const {
       'spiel': spiel,
       'nr': '5',
@@ -195,14 +294,90 @@ void main() {
     })!;
     await leben(tester, vorn: true);
     expect(ausgabe.gezeigt, isEmpty);
-    await u.aendere(tester, runde());
-    expect(u.motor.gefuehlt, isEmpty);
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(seconds: 5)),
-    );
-    await u.aendere(tester, runde(phase: 'endphase'));
-    expect(u.motor.gefuehlt, [Signal.endphase]);
     await u.ende(tester);
+  });
+
+  group('caught up on after opening', () {
+    var nr = 0;
+    setUp(() => nr = 0);
+
+    /// The event and the view after it, as the server sends them.
+    Future<void> geschieht(
+      SpielUmgebung u,
+      WidgetTester tester,
+      String art,
+      String marke,
+      Map<String, Object?> sicht,
+    ) async {
+      u.spielserver.leitung.sage({
+        'art': 'ereignisse',
+        'liste': [
+          {'nr': ++nr, 'art': art, 'marke': marke},
+        ],
+      });
+      await u.aendere(tester, sicht);
+      await echt(tester);
+    }
+
+    Future<void> ruhe(WidgetTester tester) =>
+        tester.runAsync(() => Future<void>.delayed(Signal.endphase.laenge));
+
+    testWidgets('silent only about what a notification has told', (
+      tester,
+    ) async {
+      final u = rundenUmgebung();
+      final buch = u.umgebung.buch;
+      await u.imSpiel(tester, runde());
+      await leben(tester, vorn: false);
+      await buch.gesagt((spiel: spiel, thema: Thema.sucher, marke: 'e1'));
+      await leben(tester, vorn: true);
+      await geschieht(
+        u,
+        tester,
+        'endphase_begonnen',
+        'e1',
+        runde(phase: 'endphase'),
+      );
+      expect(u.motor.gefuehlt, isEmpty, reason: 'told by the notification');
+      // At once after opening, and its message never came
+      await geschieht(u, tester, 'endphase_vorbei', 'e2', runde());
+      expect(u.motor.gefuehlt, [Signal.hinweis]);
+      await ruhe(tester);
+      u.motor.gefuehlt.clear();
+      await geschieht(
+        u,
+        tester,
+        'endphase_begonnen',
+        'e3',
+        runde(phase: 'endphase'),
+      );
+      expect(u.motor.gefuehlt, [Signal.endphase]);
+      // A late message about it stays away
+      const e3 = (spiel: spiel, thema: Thema.sucher, marke: 'e3');
+      expect(await buch.kennt(e3), isTrue);
+      await u.ende(tester);
+    });
+
+    testWidgets('an iPhone is asked what it has shown by itself', (
+      tester,
+    ) async {
+      final u = rundenUmgebung();
+      await u.imSpiel(tester, runde());
+      await leben(tester, vorn: false);
+      u.umgebung.ausgabe.pushs = [
+        {'spiel': spiel, 'nr': '5', 'marke': 'e1'},
+      ];
+      await leben(tester, vorn: true);
+      await geschieht(
+        u,
+        tester,
+        'endphase_begonnen',
+        'e1',
+        runde(phase: 'endphase'),
+      );
+      expect(u.motor.gefuehlt, isEmpty);
+      await u.ende(tester);
+    });
   });
 
   testWidgets('without the permission the app vibrates and stays playable', (
@@ -253,6 +428,7 @@ void main() {
       spiel: spiel,
       aktion: MitteilungsAktion.chat,
       thema: Thema.chatTeam,
+      frage: null,
       text: ' Komme gleich ',
     ));
     await echt(tester);
@@ -265,37 +441,55 @@ void main() {
     await u.ende(tester);
   });
 
-  testWidgets('„Foto aufnehmen“ opens the camera once', (tester) async {
+  testWidgets('„Foto aufnehmen“ opens the camera once, for that question', (
+    tester,
+  ) async {
     final u = rundenUmgebung();
+    Map<String, Object?> foto(int nr) => {
+      'nr': nr,
+      'art': 'foto',
+      'foto': true,
+      'faellig_s': 99999,
+      'parameter': {'motiv': 'baum'},
+    };
     await u.imSpiel(
       tester,
       runde(
         versteckt: true,
         mehr: {
-          'fragen': {
-            't2': {
-              'nr': 1,
-              'art': 'foto',
-              'foto': true,
-              'faellig_s': 99999,
-              'parameter': {'motiv': 'baum'},
-            },
-          },
+          'fragen': {'t2': foto(1), 't3': foto(2)},
         },
       ),
     );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(Scaffold).first),
+    );
     final geraet = u.geraet;
     final vorher = geraet.kameraGeoeffnet;
-    u.umgebung.ausgabe.getippt!((
-      spiel: spiel,
-      aktion: MitteilungsAktion.foto,
-      thema: 1,
-      text: null,
-    ));
-    await echt(tester);
-    await echt(tester);
+    String? gemerkt;
+    geraet.beimAufnehmen = () =>
+        gemerkt = container.read(merkerProvider).lesen('foto_kamera');
+    Future<void> tippen(int? frage) async {
+      u.umgebung.ausgabe.getippt!((
+        spiel: spiel,
+        aktion: MitteilungsAktion.foto,
+        thema: 1,
+        frage: frage,
+        text: null,
+      ));
+      await echt(tester);
+      await echt(tester);
+    }
+
+    // Answered meanwhile, or of an older server: no camera for another question
+    await tippen(Thema.nummer(spiel, 1, 't2', 7));
+    await tippen(null);
     expect(find.byType(SpielSeite), findsOneWidget);
+    expect(geraet.kameraGeoeffnet, vorher);
+
+    await tippen(Thema.nummer(spiel, 1, 't3', 2));
     expect(geraet.kameraGeoeffnet, vorher + 1);
+    expect(jsonDecode(gemerkt!), containsPair('fuer', 't3'));
     await u.aendere(tester, {'eigener_standort_fehlt': false});
     expect(geraet.kameraGeoeffnet, vorher + 1);
     await u.ende(tester);

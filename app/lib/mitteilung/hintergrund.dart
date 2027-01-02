@@ -7,6 +7,7 @@ import 'package:schnapp/app/merker.dart';
 import 'package:schnapp/gestaltung/signalgeber.dart';
 import 'package:schnapp/l10n/texte.dart';
 import 'package:schnapp/mitteilung/ausgabe.dart';
+import 'package:schnapp/mitteilung/buch.dart';
 import 'package:schnapp/mitteilung/mitteilung.dart';
 import 'package:schnapp/mitteilung/mitteilungen.dart';
 
@@ -20,23 +21,39 @@ Future<void> pushImHintergrund(RemoteMessage nachricht) async {
     nachricht.data,
     GeraeteAusgabe(),
     await GeraeteMerker.oeffnen(),
+    MitteilungsBuch(GeraeteBuchAblage()),
   );
 }
 
-/// Takes away what is out of date and, on Android, shows the new one; an iPhone has done that itself.
+/// Takes away what is out of date and, on Android, shows the new one; an iPhone has done that itself. Messages
+/// may arrive in the wrong order: for every subject only what is newer than the last one counts.
 @visibleForTesting
 Future<void> verarbeiten(
   Map<String, dynamic> daten,
   MitteilungsAusgabe ausgabe,
   Merker merker,
+  MitteilungsBuch buch,
 ) async {
   final t = lookupTexte(const Locale('de'));
   final klang = SignalEinstellungen.lesen(merker);
+  final spiel = '${daten['spiel']}';
+  final folge = Mitteilung.folge(daten);
   await ausgabe.einrichten(t, klang);
-  await ausgabe.entfernen(Mitteilung.ueberholt(daten));
-  if (defaultTargetPlatform != TargetPlatform.android) return;
+  final weg = await buch.offen(spiel, Mitteilung.ueberholt(daten), folge);
+  await ausgabe.entfernen(weg);
+  await buch.angewandt(spiel, weg, folge);
   final m = Mitteilung.von(daten);
   if (m == null) return;
-  if (AusgeschalteteMitteilungen.lesen(merker).contains(m.schalter)) return;
-  await ausgabe.zeigen(t, m, klang);
+  final ereignis = MitteilungsBuch.ereignis(daten);
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    if ((await buch.offen(spiel, [m.thema], folge)).isEmpty) return;
+    await buch.angewandt(spiel, [m.thema], folge);
+    if (AusgeschalteteMitteilungen.lesen(merker).contains(m.schalter)) return;
+    // The app has told it itself, and the message comes late
+    if (ereignis != null && await buch.kennt(ereignis)) return;
+    await ausgabe.zeigen(t, m, klang);
+  } else {
+    await buch.angewandt(spiel, [m.thema], folge);
+  }
+  if (ereignis != null) await buch.gesagt(ereignis);
 }

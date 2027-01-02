@@ -136,6 +136,18 @@ void main() {
       expect(geraet.gespielt, hasLength(1));
     });
 
+    test('a call for help sounds whatever is set', () {
+      einstellung = const SignalEinstellung(
+        ton: false,
+        lautstaerke: 0,
+        versteckt: true,
+      );
+      geber
+        ..geben(Signal.frage)
+        ..geben(Signal.notfall);
+      expect(geraet.gespielt, [(Signal.notfall, 0.7)]);
+    });
+
     test('something small does not interrupt something important', () {
       geber
         ..geben(Signal.notfall)

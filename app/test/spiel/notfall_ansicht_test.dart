@@ -183,7 +183,8 @@ void main() {
       notfall(grund: runde(versteckt: true, handy: 'k3', laeuft: false)),
     );
     expect(u.geraet.ortet, isTrue);
-    expect(signale.read(signalEinstellungProvider).versteckt, isFalse);
+    // Only the call itself sounds: everything else still gives the place away
+    expect(signale.read(signalEinstellungProvider).versteckt, isTrue);
     u.geraet.punkt(DateTime.utc(2027, 1, 2, 10));
     await echt(tester);
     expect(orte().single, paar('notfall_standort', isEmpty));

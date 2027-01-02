@@ -47,21 +47,38 @@ void main() {
   test('the hiding place is silent, except in an emergency', () {
     for (final s in Schalter.values) {
       final k = Kanal.von(s, normal, leise: true);
-      expect(k.ton, s == Schalter.notfall, reason: s.name);
+      expect(k.ton, isFalse, reason: s.name);
       expect(k.vibration, isTrue);
       expect(Kanal.von(s, normal, leise: false).ton, isTrue);
     }
+    // That setting is for the app in front only
     final laut = normal.copyWith(tonImVersteck: true);
-    expect(Kanal.von(Schalter.frage, laut, leise: true).ton, isTrue);
-    final aus = laut.copyWith(ton: false);
-    expect(Kanal.von(Schalter.notfall, aus, leise: false).ton, isFalse);
+    expect(Kanal.von(Schalter.frage, laut, leise: true).ton, isFalse);
+    // The call for help sounds whatever is set; its end is an ordinary one
+    final aus = normal.copyWith(ton: false, vibration: false);
+    for (final leise in const [false, true]) {
+      Kanal notfall({required bool alarm}) =>
+          Kanal.von(Schalter.notfall, aus, leise: leise, alarm: alarm);
+      expect(notfall(alarm: true).ton, isTrue);
+      expect(notfall(alarm: false).ton, isFalse);
+      expect(Kanal.alle(aus), contains(notfall(alarm: true)));
+    }
+    final ruf = Mitteilung.von(const {
+      'nr': '13',
+      'schalter': 'notfall',
+      'leise': '1',
+      'alarm': '1',
+    })!;
+    final details = GeraeteAusgabe.aussehen(t, ruf, aus);
+    expect(details.android!.playSound, isTrue);
+    expect(details.iOS!.sound, Signal.notfall.datei);
   });
 
   test('a channel for every combination the settings need, no more', () {
-    expect(Kanal.alle(normal), hasLength(Schalter.values.length * 2 - 1));
+    expect(Kanal.alle(normal), hasLength(Schalter.values.length * 2));
     expect(
       Kanal.alle(normal.copyWith(ton: false)),
-      hasLength(Schalter.values.length),
+      hasLength(Schalter.values.length + 1),
     );
     final ids = {
       for (final ton in const [true, false])

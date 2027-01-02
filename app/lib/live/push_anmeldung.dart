@@ -23,6 +23,9 @@ abstract interface class PushDienst {
 
   /// The same for the tap that started the app.
   Future<Map<String, dynamic>?> startNachricht();
+
+  /// Data of a message that arrives while the app is in front; nothing shows it.
+  Stream<Map<String, dynamic>> get vorn;
 }
 
 class const FirebasePush() implements PushDienst {
@@ -42,6 +45,10 @@ class const FirebasePush() implements PushDienst {
   @override
   Future<Map<String, dynamic>?> startNachricht() async =>
       (await FirebaseMessaging.instance.getInitialMessage())?.data;
+
+  @override
+  Stream<Map<String, dynamic>> get vorn =>
+      FirebaseMessaging.onMessage.map((n) => n.data);
 }
 
 /// Sends a request to the server and returns the status.
@@ -97,6 +104,7 @@ class PushAnmeldung {
   bool _offen = false;
 
   Stream<Map<String, dynamic>> get geoeffnet => _dienst.geoeffnet;
+  Stream<Map<String, dynamic>> get vorn => _dienst.vorn;
   Future<Map<String, dynamic>?> startNachricht() => _dienst.startNachricht();
 
   /// The settings have changed.
@@ -172,7 +180,6 @@ final pushProvider = Provider<PushAnmeldung>(
         ],
         'ton': klang.ton,
         'vibration': klang.vibration,
-        'ton_im_versteck': klang.tonImVersteck,
       };
     },
   ),

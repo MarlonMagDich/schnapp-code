@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from hashlib import blake2b, sha256
 from pathlib import Path
+from secrets import token_bytes
 from typing import Any
 
 from schnapp.live import sichtbar
@@ -72,6 +74,32 @@ class Art:
     aktion: str = "oeffnen"
     haltbar: int = STUNDE  # seconds until an undelivered one is worthless
     vorrang: int = 0  # of several about one subject at the same moment the highest stays, else the last
+    alarm: bool = False  # sounds whatever the settings say, also in the hiding place (D-50)
+
+
+@dataclass(frozen=True)
+class Zusatz:
+    """What a phone needs to put a message in its place; it says nothing about the game."""
+
+    folge: int = 0  # grows with every message of the server: an older one never undoes a newer one
+    marke: str = ""  # the event or chat message it is about, as in the live connection (`marke`)
+    frage: int = 0  # the question it is about, see `fragennummer`
+
+
+KEIN_ZUSATZ = Zusatz()
+_SCHLUESSEL = token_bytes(32)
+
+
+def marke(e: Ereignis) -> str:
+    """Names an event without saying which number it has: that would tell how much is hidden. After a restart
+    of the server the names are others; then a phone may hear of one event twice."""
+    return blake2b(f"{e.seq} {e.empfangen.isoformat()}".encode(), key=_SCHLUESSEL, digest_size=8).hexdigest()
+
+
+def fragennummer(spiel: object, runde: int, fuer: str, nr: int) -> int:
+    """Opaque number of a question, above those of `THEMEN`: also the id of its reminder on the phone, which
+    works out the same (`Thema.frage` in `mitteilung.dart`)."""
+    return 0x10000000 + int(sha256(f"{spiel}/{runde}/{fuer}/{nr}".encode()).hexdigest()[:7], 16)
 
 
 @dataclass(frozen=True)
@@ -264,6 +292,7 @@ ARTEN: dict[str, Art] = {
         "notfall",
         "notfall",
         vorrang=1,
+        alarm=True,
     ),
     "notfall_vorbei": Art(
         "everybody", "Notfall beendet", "Seht nach, wie es weitergeht.", "notfall", "notfall"
@@ -345,11 +374,12 @@ FOLGEN: dict[str, Folge] = {
     "platz_verlassen": Folge(_alle("platz_verlassen")),
     "platz_betreten": Folge(weg=("zone",)),
     "frage_gestellt": Folge(lambda b, e: _frage(b, e)),
-    "antwort_gesendet": Folge(_antwort, ("frage", "zeit_frage")),
+    # The reminder of this question only, see `verteilen`
+    "antwort_gesendet": Folge(_antwort, ("frage",)),
     "karten_gezogen": Folge(_alle("karten")),
     "karten_gewaehlt": Folge(weg=("frage",)),
-    "frage_vetiert": Folge(_seiten(None, "frage_anders"), ("frage", "zeit_frage")),
-    "frage_verfallen": Folge(_seiten(None, "frage_anders"), ("frage", "zeit_frage")),
+    "frage_vetiert": Folge(_seiten(None, "frage_anders"), ("frage",)),
+    "frage_verfallen": Folge(_seiten(None, "frage_anders"), ("frage",)),
     "umzug_begonnen": Folge(_alle("neue_zone"), ("zone", "sucher")),
     "fluch_verhaengt": Folge(_seiten(None, "fluch")),
     "fluch_beendet": Folge(_seiten(None, "fluch_vorbei")),
@@ -396,17 +426,27 @@ class Post:
     """What one person gets because of what happened at one moment."""
 
     arten: dict[str, str] = field(default_factory=dict)  # subject: kind
-    weg: set[str] = field(default_factory=set)  # subjects out of date
+    weg: set[str | int] = field(default_factory=set)  # subjects out of date, and questions that are settled
     leise: bool = False  # without sound: the team hides
+    folge: int = 0  # as in `Zusatz`, set by the messenger
+    marken: dict[str, str] = field(default_factory=dict)  # subject: its newest event
+    frage: int = 0  # of the newest question
 
-    def dazu(self, art: str) -> None:
+    def dazu(self, art: str, e: Ereignis) -> None:
         thema = ARTEN[art].thema
+        self.marken[thema] = marke(e)
         alt = self.arten.get(thema)
         if alt is None or ARTEN[art].vorrang >= ARTEN[alt].vorrang:
             self.arten[thema] = art
         self.weg.discard(thema)
 
-    def ueberholt(self, themen: tuple[str, ...]) -> None:
+    def zusatz(self, art: str | None) -> Zusatz:
+        if art is None:
+            return Zusatz(self.folge)
+        frage = self.frage if art in ("frage", "frage_foto") else 0
+        return Zusatz(self.folge, self.marken.get(ARTEN[art].thema, ""), frage)
+
+    def ueberholt(self, themen: tuple[str | int, ...]) -> None:
         for thema in themen:
             self.arten.pop(thema, None)
         self.weg.update(themen)
@@ -416,14 +456,16 @@ class Post:
         self.ueberholt(tuple(neu.weg))
         self.arten |= neu.arten
         self.weg -= neu.arten.keys()
-        self.leise = neu.leise
+        self.marken |= neu.marken
+        self.frage = neu.frage or self.frage
+        self.leise, self.folge = neu.leise, neu.folge
 
 
 def leise(z: Zustand, team: str | None) -> bool:
-    """The team is in its hiding place, or the search runs: a sound could give it away. Like `_folgen` in the
-    app (`begleiter.dart`)."""
+    """The team is in its hiding place, or the search runs: a sound could give it away. In an emergency too:
+    only the alarm itself sounds (`Art.alarm`). Like `_folgen` in the app (`begleiter.dart`)."""
     r = z.runde
-    if r is None or team is None or r.team != team or z.notfall is not None:
+    if r is None or team is None or r.team != team:
         return False
     if z.phase == zs.VERSTECKEN:
         return r.mitte_gesetzt
@@ -434,7 +476,13 @@ def leise_konten(z: Zustand) -> set[str]:
     return {wer for wer, s in z.spieler.items() if leise(z, s.team)}
 
 
-def verteilen(z: Zustand, ereignisse: list[Ereignis]) -> dict[str, Post]:
+def _frage_von(spiel: object, z: Zustand, e: Ereignis) -> int:
+    """The question an event is about. Only for the hiders: others would learn how many there were."""
+    fuer = e.team if e.art == "frage_gestellt" else e.daten["fuer"]
+    return fragennummer(spiel, e.runde or z.runde.nr, fuer, e.daten["nr"])
+
+
+def verteilen(z: Zustand, ereignisse: list[Ereignis], spiel: object = None) -> dict[str, Post]:
     """`z`: the state after these events. Nobody hears of what they did themselves; a location is not done by
     anybody, the phone sends it from the pocket."""
     selbst = {e.spieler for e in ereignisse if e.aktion_id is not None and e.art != "standort"}
@@ -446,17 +494,22 @@ def verteilen(z: Zustand, ereignisse: list[Ereignis]) -> dict[str, Post]:
         for e in ereignisse:
             if e.art == "ortungshandy_gewechselt":
                 if e.team == spieler.team and z.teams[e.team].ortungshandy == wer:
-                    p.dazu("ortung_du")
+                    p.dazu("ortung_du", e)
                 continue
             folge = FOLGEN.get(e.art)
             if folge is None or sichtbar.nachricht(z, e, spieler.team) is None:
                 continue
             p.ueberholt(folge.weg)
+            if z.runde is not None and Blick(z, spieler.team).verstecker:
+                if e.art == "frage_gestellt":
+                    p.frage = _frage_von(spiel, z, e)
+                elif e.art in ("antwort_gesendet", "frage_vetiert", "frage_verfallen"):
+                    p.weg.add(_frage_von(spiel, z, e))
             # The located phone notices by itself that it has left the zone, also without network
             if e.art == "zone_verlassen" and z.teams[spieler.team].ortungshandy == wer:
                 continue
             if (art := folge.art(Blick(z, spieler.team), e)) is not None:
-                p.dazu(art)
+                p.dazu(art, e)
         if wer in selbst:
             p.arten.clear()
         if p.arten or p.weg:

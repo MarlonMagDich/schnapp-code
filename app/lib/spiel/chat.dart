@@ -28,22 +28,28 @@ String? eigenesTeam(LiveStand stand) {
 }
 
 /// Unread messages: in the own team chat and in the common one. Nobody has to hear from somebody they have blocked.
+List<Nachricht> ungelesene(
+  List<Nachricht> chat,
+  String? meinTeam,
+  Set<String> blockiert,
+) => [
+  for (final n in chat)
+    if (!n.gelesen &&
+        !blockiert.contains(n.spieler) &&
+        (n.team == null || n.team == meinTeam))
+      n,
+];
+
+({int team, int alle}) gezaehlt(List<Nachricht> neue) {
+  final team = neue.where((n) => n.team != null).length;
+  return (team: team, alle: neue.length - team);
+}
+
 ({int team, int alle}) ungelesen(
   List<Nachricht> chat,
   String? meinTeam,
   Set<String> blockiert,
-) {
-  var (team, alle) = (0, 0);
-  for (final n in chat) {
-    if (n.gelesen || blockiert.contains(n.spieler)) continue;
-    if (n.team == null) {
-      alle++;
-    } else if (n.team == meinTeam) {
-      team++;
-    }
-  }
-  return (team: team, alle: alle);
-}
+) => gezaehlt(ungelesene(chat, meinTeam, blockiert));
 
 /// A message that is still on this phone: waiting for network, or refused.
 class const EigeneOffene(

@@ -22,12 +22,16 @@ class LiveStand {
     this.versatz = Duration.zero,
     this.takt = 1,
     this.gemessen,
+    this.neues = const [],
   });
 
   final Netz netz;
 
   /// The last known view, also without network.
   final SpielSicht? sicht;
+
+  /// The events between the view before and [sicht], oldest first: kind and name.
+  final List<(String, String)> neues;
   final String? konto;
 
   /// Why there will be no further attempt, with the German text of the server.
@@ -57,7 +61,9 @@ class LiveStand {
     Duration? versatz,
     int? takt,
     DateTime? gemessen,
+    List<(String, String)>? neues,
   }) => LiveStand(
+    neues: neues ?? this.neues,
     netz: netz ?? this.netz,
     sicht: sicht ?? this.sicht,
     konto: konto ?? this.konto,
@@ -108,6 +114,9 @@ class LiveVerbindung {
   Completer<void>? _pause;
   (String, Completer<Map<String, dynamic>>)? _unterwegs;
   Map<String, dynamic> _sicht = {};
+
+  /// Arrived since the last view.
+  final List<(String, String)> _neues = [];
   Timer? _offlineBald;
   bool _pumpt = false;
   bool _zu = false;
@@ -272,10 +281,16 @@ class LiveVerbindung {
           ),
         );
       case 'ereignisse':
-        await _speicher.merken(
-          spiel,
-          (n['liste'] as List).cast<Map<String, dynamic>>(),
-        );
+        final liste = (n['liste'] as List).cast<Map<String, dynamic>>();
+        await _speicher.merken(spiel, liste);
+        _neues.addAll([
+          for (final e in liste)
+            if ((e['art'], e['marke']) case (
+              final String art,
+              final String marke,
+            ))
+              (art, marke),
+        ]);
       case 'sicht':
         final felder = (n['felder'] as Map).cast<String, dynamic>();
         _sicht = n['voll'] as bool ? felder : {..._sicht, ...felder};
@@ -283,8 +298,13 @@ class LiveVerbindung {
         _offlineBald?.cancel();
         _offlineBald = null;
         _setzen(
-          _stand.value.mit(netz: Netz.verbunden, sicht: SpielSicht(_sicht)),
+          _stand.value.mit(
+            netz: Netz.verbunden,
+            sicht: SpielSicht(_sicht),
+            neues: [..._neues],
+          ),
         );
+        _neues.clear();
         unawaited(_pumpen());
       case 'chat':
         await _speicher.chatMerken(

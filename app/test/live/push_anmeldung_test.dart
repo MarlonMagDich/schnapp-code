@@ -9,6 +9,8 @@ class FalscherDienst implements PushDienst {
   Stream<Map<String, dynamic>> get geoeffnet => const Stream.empty();
   @override
   Future<Map<String, dynamic>?> startNachricht() async => null;
+  @override
+  Stream<Map<String, dynamic>> get vorn => const Stream.empty();
   final StreamController<String> ids = StreamController.broadcast();
   bool kaputt = false;
   bool abgemeldet = false;

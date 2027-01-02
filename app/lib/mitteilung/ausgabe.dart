@@ -16,6 +16,7 @@ typedef Getippt = ({
   String spiel,
   MitteilungsAktion aktion,
   int? thema,
+  int? frage,
   String? text,
 });
 
@@ -38,8 +39,11 @@ abstract interface class MitteilungsAusgabe {
     SignalEinstellung e,
   );
 
-  /// Removes shown and planned ones.
+  /// Removes shown and planned ones; [Thema.zeitFrage] means the reminders of all questions.
   Future<void> entfernen(Iterable<int> themen);
+
+  /// Data of the push messages an iPhone is showing by itself. Android: none, there the app shows them.
+  Future<List<Map<String, dynamic>>> gezeigtePushs();
 
   /// Whether planned ones come to the second. Android delays them without a special permission.
   Future<bool> genau();
@@ -120,11 +124,15 @@ class GeraeteAusgabe implements MitteilungsAusgabe {
     spiel: '${daten['spiel']}',
     aktion: MitteilungsAktion.chat,
     thema: int.tryParse('${daten['nr']}'),
+    frage: null,
     text: text,
   ));
 
-  static String _merken(Mitteilung m) =>
-      jsonEncode({'spiel': m.spiel, 'aktion': m.aktion.name});
+  static String _merken(Mitteilung m) => jsonEncode({
+    'spiel': m.spiel,
+    'aktion': m.aktion.name,
+    'frage': ?m.frage,
+  });
 
   static Getippt? lesen(String? gemerkt, int? thema, String? text) {
     try {
@@ -133,6 +141,7 @@ class GeraeteAusgabe implements MitteilungsAusgabe {
         spiel: werte['spiel'] as String,
         aktion: MitteilungsAktion.values.byName(werte['aktion'] as String),
         thema: thema,
+        frage: werte['frage'] as int?,
         text: text,
       );
     } on Object {
@@ -218,9 +227,30 @@ class GeraeteAusgabe implements MitteilungsAusgabe {
 
   @override
   Future<void> entfernen(Iterable<int> themen) async {
-    for (final nr in themen) {
-      await _dienst.cancel(id: nr);
+    final ids = themen.toSet();
+    if (ids.contains(Thema.zeitFrage)) {
+      for (final id in [
+        for (final n in await _dienst.pendingNotificationRequests()) n.id,
+        for (final n in await _dienst.getActiveNotifications()) ?n.id,
+      ]) {
+        if (Thema.meint(Thema.zeitFrage, id)) ids.add(id);
+      }
     }
+    for (final id in ids) {
+      await _dienst.cancel(id: id);
+    }
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> gezeigtePushs() async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return const [];
+    final liste = await _antworten.invokeListMethod<Map<Object?, Object?>>(
+      'gezeigt',
+    );
+    return [
+      for (final daten in liste ?? const <Map<Object?, Object?>>[])
+        daten.cast<String, dynamic>(),
+    ];
   }
 
   static NotificationDetails aussehen(
@@ -228,7 +258,7 @@ class GeraeteAusgabe implements MitteilungsAusgabe {
     Mitteilung m,
     SignalEinstellung e,
   ) {
-    final k = Kanal.von(m.schalter, e, leise: m.leise);
+    final k = Kanal.von(m.schalter, e, leise: m.leise, alarm: m.alarm);
     final knopf = t.mitteilungKnopf(m.aktion.name);
     return NotificationDetails(
       android: AndroidNotificationDetails(
@@ -240,7 +270,7 @@ class GeraeteAusgabe implements MitteilungsAusgabe {
         visibility: NotificationVisibility.public,
         playSound: k.ton,
         enableVibration: k.vibration,
-        onlyAlertOnce: Thema.geplant.contains(m.thema),
+        onlyAlertOnce: m.schalter == Schalter.zeit,
         actions: [
           if (m.aktion != MitteilungsAktion.oeffnen)
             AndroidNotificationAction(

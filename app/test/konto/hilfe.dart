@@ -12,6 +12,7 @@ import 'package:schnapp/live/live_anbieter.dart';
 import 'package:schnapp/live/push_anmeldung.dart';
 import 'package:schnapp/live/speicher.dart';
 import 'package:schnapp/mitteilung/ausgabe.dart';
+import 'package:schnapp/mitteilung/buch.dart';
 import 'package:schnapp/mitteilung/mitteilung.dart';
 import 'package:schnapp/mitteilung/mitteilungen.dart';
 
@@ -156,6 +157,10 @@ class StillerPush implements PushDienst {
   Stream<Map<String, dynamic>> get geoeffnet => const Stream.empty();
   @override
   Future<Map<String, dynamic>?> startNachricht() async => null;
+  final StreamController<Map<String, dynamic>> ankunft =
+      StreamController.broadcast();
+  @override
+  Stream<Map<String, dynamic>> get vorn => ankunft.stream;
   bool abgemeldet = false;
   @override
   Future<void> registrieren() async {}
@@ -218,10 +223,15 @@ class FalscheAusgabe implements MitteilungsAusgabe {
   @override
   Future<void> entfernen(Iterable<int> themen) async {
     for (final nr in themen) {
-      gezeigt.remove(nr);
-      geplant.remove(nr);
+      gezeigt.removeWhere((id, _) => Thema.meint(nr, id));
+      geplant.removeWhere((id, _) => Thema.meint(nr, id));
     }
   }
+
+  /// What an iPhone shows by itself.
+  List<Map<String, dynamic>> pushs = [];
+  @override
+  Future<List<Map<String, dynamic>>> gezeigtePushs() async => pushs;
 
   @override
   Future<bool> genau() async => puenktlich;
@@ -235,6 +245,19 @@ class StillerMotor implements Motor {
   Future<void> vibrieren(Signal signal) async {}
 }
 
+class FluechtigeBuchAblage implements BuchAblage {
+  final Map<String, String> werte = {};
+
+  @override
+  Future<String?> lesen(String name) async => werte[name];
+  @override
+  Future<void> merken(String name, String wert) async => werte[name] = wert;
+  @override
+  Future<void> vergessen(String name) async => werte.remove(name);
+  @override
+  Future<Set<String>> namen() async => werte.keys.toSet();
+}
+
 /// Everything around the account replaced.
 class Umgebung {
   new({bool angemeldet = false, Map<String, String>? gemerkt})
@@ -246,6 +269,7 @@ class Umgebung {
   final FalscherServer server = FalscherServer();
   final StillerPush push = StillerPush();
   final FalscheAusgabe ausgabe = FalscheAusgabe();
+  final MitteilungsBuch buch = MitteilungsBuch(FluechtigeBuchAblage());
   Motor motor = StillerMotor();
   final FalscherSpeicher speicher = FalscherSpeicher();
 
@@ -259,6 +283,7 @@ class Umgebung {
     speicherProvider.overrideWithValue(echterSpeicher ?? speicher),
     motorProvider.overrideWithValue(motor),
     mitteilungsAusgabeProvider.overrideWithValue(ausgabe),
+    mitteilungsBuchProvider.overrideWithValue(buch),
     versionProvider.overrideWith((_) async => '1.2.3 (45)'),
     pushProvider.overrideWithValue(
       PushAnmeldung(

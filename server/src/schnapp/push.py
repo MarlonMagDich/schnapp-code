@@ -25,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from schnapp.deps import CurrentAccount
 from schnapp.google import GoogleAccess
-from schnapp.mitteilungen import ARTEN, IMMER, SCHALTER, THEMEN, Art
+from schnapp.mitteilungen import ARTEN, IMMER, KEIN_ZUSATZ, SCHALTER, THEMEN, Art, Zusatz
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -50,7 +50,6 @@ class Handy:
     aus: frozenset[str] = frozenset()
     ton: bool = True
     vibration: bool = True
-    ton_im_versteck: bool = False
 
     def erlaubt(self, art: str | None) -> str | None:
         """None: this phone is not to show it."""
@@ -60,25 +59,40 @@ class Handy:
 
     def klang(self, art: Art, leise: bool) -> str | None:
         """Sound file on an iPhone. Without any, it does not vibrate either."""
-        if self.ton and (not leise or self.ton_im_versteck or art.schalter == IMMER):
+        if art.alarm or (self.ton and not leise):
             return f"{SCHALTER[art.schalter][0]}.wav"
         return STILLE if self.vibration else None
 
 
-def nachricht(h: Handy, art: str | None, spiel: UUID, bis: int, weg: Iterable[str] = (), leise=False) -> dict:
+def nachricht(
+    h: Handy,
+    art: str | None,
+    spiel: UUID,
+    bis: int,
+    weg: Iterable[str | int] = (),
+    leise: bool = False,
+    zusatz: Zusatz = KEIN_ZUSATZ,
+) -> dict:
     """`bis`: Unix time after which neither system delivers it any more. `art` None: only takes away the
-    notifications about the subjects `weg`."""
+    notifications about the subjects `weg` (or single reminders by their number)."""
     a = None if art is None else ARTEN[art]
     # Android counts from the arrival at Firebase, up to SENDEFRIST from now. 0: at once or never
     ttl = max(0, int(bis - time.time() - SENDEFRIST))
     daten = {"spiel": str(spiel)}
-    if weg := ",".join(str(THEMEN[t]) for t in sorted(weg, key=THEMEN.get)):
+    if zusatz.folge:
+        daten["folge"] = str(zusatz.folge)
+    if weg := ",".join(str(nr) for nr in sorted(THEMEN.get(t, t) for t in weg)):
         daten["weg"] = weg
     if a is not None:
         daten |= {"art": art, "nr": str(THEMEN[a.thema]), "schalter": a.schalter, "aktion": a.aktion}
+        if zusatz.marke:
+            daten["marke"] = zusatz.marke
+        if zusatz.frage:
+            daten["frage"] = str(zusatz.frage)
     if h.system == "android":  # the app shows it itself (`hintergrund.dart`), only so it can have buttons
         if a is not None:
-            daten |= {"titel": a.titel, "text": a.text} | ({"leise": "1"} if leise else {})
+            daten |= {"titel": a.titel, "text": a.text}
+            daten |= ({"leise": "1"} if leise else {}) | ({"alarm": "1"} if a.alarm else {})
         system = {"android": {"priority": "NORMAL" if a is None else "HIGH", "ttl": f"{ttl}s"}}
     else:
         koepfe, aps = {"apns-expiration": str(bis)}, {"content-available": 1}
@@ -151,8 +165,9 @@ class Push:
         konten: Iterable[UUID],
         art: str | None,
         spiel: UUID,
-        weg: Collection[str] = (),
+        weg: Collection[str | int] = (),
         leise: bool = False,
+        zusatz: Zusatz = KEIN_ZUSATZ,
     ) -> int:
         """To all devices of these accounts that have not switched it off; returns how many Firebase
         accepted. Never raises because of Google: the message also waits in the app. `weg`: subjects whose
@@ -164,7 +179,7 @@ class Push:
         bis = int(time.time()) + (HALTBAR if art is None else ARTEN[art].haltbar)
         async with self._pool.connection() as conn:
             cursor = await conn.execute(
-                "SELECT fid, registration, system, muted, sound, vibration, sound_hiding FROM devices"
+                "SELECT fid, registration, system, muted, sound, vibration FROM devices"
                 " WHERE account_id = ANY(%s)",
                 (list(konten),),
             )
@@ -172,7 +187,10 @@ class Push:
         # Whoever has switched it off still gets rid of what is out of date
         handys = [(h, h.erlaubt(art)) for h in alle if weg or h.erlaubt(art)]
         ergebnisse = await asyncio.gather(
-            *(self._einzeln(h, partial(nachricht, h, a, spiel, bis, weg, leise), bis) for h, a in handys)
+            *(
+                self._einzeln(h, partial(nachricht, h, a, spiel, bis, weg, leise, zusatz), bis)
+                for h, a in handys
+            )
         )
         if tot := [h.registration for (h, _), e in zip(handys, ergebnisse, strict=True) if e is None]:
             async with self._pool.connection() as conn:
@@ -237,7 +255,7 @@ class Geraet(BaseModel):
     aus: list[Annotated[str, StringConstraints(max_length=20)]] = Field([], max_length=20)
     ton: bool = True
     vibration: bool = True
-    ton_im_versteck: bool = False
+    ton_im_versteck: bool = False  # older apps send it; notifications stay silent in the hiding place
 
 
 class Abmeldung(BaseModel):
@@ -255,15 +273,14 @@ def _sperre(request: Request, fid: str) -> AbstractAsyncContextManager:
 async def geraet_melden(request: Request, konto: CurrentAccount, g: Geraet) -> Response:
     async with _sperre(request, g.fid), request.app.state.pool.connection() as conn, conn.transaction():
         await conn.execute(
-            "INSERT INTO devices (fid, account_id, system, muted, sound, vibration, sound_hiding)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s)"
+            "INSERT INTO devices (fid, account_id, system, muted, sound, vibration)"
+            " VALUES (%s, %s, %s, %s, %s, %s)"
             " ON CONFLICT (fid) DO UPDATE SET registration = CASE"
             " WHEN devices.account_id = excluded.account_id THEN devices.registration"
             " ELSE excluded.registration END, account_id = excluded.account_id,"
             " system = excluded.system, muted = excluded.muted, sound = excluded.sound,"
-            " vibration = excluded.vibration, sound_hiding = excluded.sound_hiding,"
-            " seen_at = clock_timestamp()",
-            (g.fid, konto.id, g.system, g.aus, g.ton, g.vibration, g.ton_im_versteck),
+            " vibration = excluded.vibration, seen_at = clock_timestamp()",
+            (g.fid, konto.id, g.system, g.aus, g.ton, g.vibration),
         )
         await conn.execute(
             "DELETE FROM devices WHERE fid IN (SELECT fid FROM devices WHERE account_id = %s"

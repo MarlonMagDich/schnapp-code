@@ -201,7 +201,7 @@
   "@prozent": {"placeholders": {"n": {"type": "int"}}},
   "vibration": "Vibration",
   "tonImVersteck": "Ton auch im Versteck",
-  "tonImVersteckText": "Sonst bleibt dein Handy still, solange dein Team versteckt ist.",
+  "tonImVersteckText": "Nur solange Schnapp offen ist. Mitteilungen bleiben im Versteck still, außer im Notfall.",
   "modusSystem": "Wie das Handy",
   "modusHell": "Hell",
   "modusDunkel": "Dunkel",

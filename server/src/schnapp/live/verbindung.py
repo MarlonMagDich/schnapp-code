@@ -258,7 +258,7 @@ class _Sitzung:
             return await self._quittung(str(n.id), "serverfehler", endgueltig=False)
         self.zentrale.neue_nachricht(self.v.spiel)
         if neu and self.app.bote is not None:
-            self.app.bote.neue_nachricht(self.v.spiel, self.v.konto, team=an_team)
+            self.app.bote.neue_nachricht(self.v.spiel, self.v.konto, n.id, team=an_team)
         await self._quittung(str(n.id))
 
     async def _quittung(self, kennung: str, code: str | None = None, *, endgueltig: bool = True) -> None:

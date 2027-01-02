@@ -7,6 +7,7 @@ import 'package:schnapp/gestaltung/signalgeber.dart';
 import 'package:schnapp/l10n/texte.dart';
 import 'package:schnapp/live/live_verbindung.dart';
 import 'package:schnapp/mitteilung/ausgabe.dart';
+import 'package:schnapp/mitteilung/buch.dart';
 import 'package:schnapp/mitteilung/mitteilung.dart';
 import 'package:schnapp/mitteilung/mitteilungen.dart';
 import 'package:schnapp/spiel/chat.dart';
@@ -47,10 +48,10 @@ Map<int, Erinnerung> erinnerungen(
     DateTime? wann,
     String titel,
     String text,
-    MitteilungsAktion aktion,
-  ) {
+    MitteilungsAktion aktion, {
+    int? frage,
+  }) {
     if (wann == null) return;
-    if (plan[thema] case final alt? when alt.wann.isBefore(wann)) return;
     plan[thema] = (
       wann: wann,
       was: Mitteilung(
@@ -61,6 +62,7 @@ Map<int, Erinnerung> erinnerungen(
         schalter: Schalter.zeit,
         aktion: aktion,
         leise: leise,
+        frage: frage,
       ),
     );
   }
@@ -77,14 +79,22 @@ Map<int, Erinnerung> erinnerungen(
       MitteilungsAktion.oeffnen,
     );
   }
-  for (final f in offeneAus(runde).values) {
+  // Every question has its own: without network the later ones must come too
+  for (final MapEntry(key: fuer, value: f) in offeneAus(runde).entries) {
     final foto = f.foto;
+    final nummer = Thema.nummer(
+      spiel,
+      (runde['nr'] as num?)?.toInt() ?? 0,
+      fuer,
+      f.nr ?? 0,
+    );
     dazu(
-      Thema.zeitFrage,
+      nummer,
       wann(Spieluhr.sekunden(f.faellig), Duration(minutes: foto ? 2 : 1)),
       foto ? t.zeitFotoTitel : t.zeitFrageTitel,
       foto ? t.zeitFotoText : t.zeitFrageText,
       foto ? MitteilungsAktion.foto : MitteilungsAktion.frage,
+      frage: nummer,
     );
   }
   return plan;
@@ -92,7 +102,9 @@ Map<int, Erinnerung> erinnerungen(
 
 /// Keeps the reminders planned on the phone in step with the game.
 class Erinnerungen {
-  new(this._ref) : _ausgabe = _ref.read(mitteilungsAusgabeProvider);
+  new(this._ref)
+    : _ausgabe = _ref.read(mitteilungsAusgabeProvider),
+      _buch = _ref.read(mitteilungsBuchProvider);
 
   /// The clock of the phone is measured anew with every connection; less is no change.
   static const _ungenau = Duration(seconds: 2);
@@ -103,9 +115,22 @@ class Erinnerungen {
   Future<void> _schlange = Future.value();
 
   final MitteilungsAusgabe _ausgabe;
+  final MitteilungsBuch _buch;
   final Texte _t = lookupTexte(const Locale('de'));
 
+  /// Those planned before the app was started again are not in [_plan].
+  bool _erstes = true;
+
+  /// By the clock of the server, when the view was right the plan is made from. Null: without network.
+  int? _stand;
+
   void folgen(String spiel, LiveStand stand) {
+    _stand = stand.netz != Netz.verbunden
+        ? null
+        : DateTime.now()
+              // The clock of a test game is not that of the server
+              .add(stand.takt == 1 ? stand.versatz : Duration.zero)
+              .microsecondsSinceEpoch;
     final an = _ref.read(mitteilungenProvider).an(Schalter.zeit);
     _angleichen(
       an
@@ -124,7 +149,12 @@ class Erinnerungen {
   void beenden() => _angleichen(const {});
 
   void _angleichen(Map<int, Erinnerung> soll) {
-    for (final thema in Thema.geplant) {
+    if (_erstes) {
+      _erstes = false;
+      const alle = [Thema.zeitVersteck, Thema.zeitFrage];
+      _reihen(() => _ausgabe.entfernen(alle));
+    }
+    for (final thema in {..._plan.keys, ...soll.keys}) {
       final (alt, neu) = (_plan[thema], soll[thema]);
       if (neu == null) {
         // Also one that has come
@@ -132,7 +162,15 @@ class Erinnerungen {
       } else if (alt == null || !_gleich(alt, neu)) {
         _plan[thema] = neu;
         final klang = _ref.read(signalEinstellungProvider);
-        _reihen(() => _planen(thema, neu, klang));
+        final stand = _stand;
+        _reihen(() async {
+          await _planen(thema, neu, klang);
+          // A message from before that arrives late must not take it away
+          await _buch.angewandt(neu.was.spiel, {
+            thema,
+            if (Thema.meint(Thema.zeitFrage, thema)) Thema.zeitFrage,
+          }, stand);
+        });
       }
     }
   }

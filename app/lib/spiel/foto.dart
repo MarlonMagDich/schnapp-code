@@ -9,6 +9,7 @@ import 'package:schnapp/app/merker.dart';
 import 'package:schnapp/konto/konto_leitung.dart';
 import 'package:schnapp/konto/server.dart';
 import 'package:schnapp/live/leitung.dart';
+import 'package:schnapp/mitteilung/mitteilung.dart';
 import 'package:schnapp/prototyp/geraet.dart';
 import 'package:schnapp/spiel/fragen.dart';
 import 'package:schnapp/spiel/karten.dart';
@@ -49,6 +50,9 @@ class const FotoFrage({
         ? fluecheAus(sicht).any((f) => f.nr == nr && f.foto)
         : offeneAus(sicht)[fuer]?.nr == nr;
   }
+
+  /// As in notifications.
+  int get nummer => Thema.nummer(spiel, runde, fuer, nr);
 
   bool gleich(FotoFrage? f) =>
       f != null &&

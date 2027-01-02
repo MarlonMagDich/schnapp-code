@@ -103,7 +103,9 @@ def test_question_answer_and_the_own_action():
     p.tue("antwort_senden", "a1", fuer="b")
     alle = nach(p, vor, "a1")
     assert alle["b1"][0] == {"antwort"} and "c1" not in alle
-    assert alle["a1"][0] == set() and {"frage", "zeit_frage"} & alle["a1"][1].weg
+    assert alle["a1"][0] == set()
+    # The reminder of this question goes, those of others stay
+    assert alle["a1"][1].weg == {m.fragennummer(None, 1, "b", 1)}
 
 
 def test_ride_drop_and_undo():
@@ -131,7 +133,7 @@ def test_silent_from_the_hiding_place_on():
     p.warte(minutes=p.z.regeln.versteckzeit_min)
     assert m.leise(p.z, "a") and not m.leise(p.z, "b") and not m.leise(p.z, None)
     p.tue("notfall_ausloesen", "b1", ort=HIER)
-    assert not m.leise(p.z, "a")
+    assert m.leise(p.z, "a")  # only the alarm itself sounds
 
 
 def test_zone_reaches_the_rest_of_the_team_and_is_taken_back():
@@ -173,6 +175,7 @@ def test_app_knows_the_same():
     nummern = dict(re.findall(r"static const (\w+) = (\d+);", dart))
     namen = {"zone": "zone", "chatTeam": "chat_team", "chatAlle": "chat_alle"}
     namen |= {"zeitVersteck": "zeit_versteck", "zeitFrage": "zeit_frage"}
+    namen |= {n: n for n in m.THEMEN if "_" not in n}
     assert {namen[n]: int(z) for n, z in nummern.items()}.items() <= m.THEMEN.items()
     texte = json.loads((CODE / "app/lib/l10n/app_de.arb").read_text())
     for name, a in (m.HANDY_ARTEN | {"zone_verlassen": m.ARTEN["zone_verlassen"]}).items():
@@ -182,3 +185,39 @@ def test_app_knows_the_same():
     for knopf in m.AKTIONEN:
         if knopf != "oeffnen":
             assert f"{knopf}{{{m.AKTIONEN[knopf].knopf}}}" in texte["mitteilungKnopf"]
+
+
+def test_question_has_its_own_number():
+    """For its reminder and its camera; only the hiders get it. The app works out the same."""
+    p = Partie("abc", "versus").suchen()
+    vor = p.z.seq
+    p.tue("frage_stellen", "b1", art="radar")
+    p.tue("frage_stellen", "c1", art="radar")
+    neu = [e for e in p.verlauf if e.seq > vor and e.art == "frage_gestellt"]
+    zahlen = [m.verteilen(p.z, [e], "s1")["a1"].zusatz("frage").frage for e in neu]
+    assert zahlen == [m.fragennummer("s1", 1, "b", 1), m.fragennummer("s1", 1, "c", 2)]
+    assert len(set(zahlen)) == 2 and min(zahlen) > max(m.THEMEN.values())
+    vor = p.z.seq
+    p.tue("antwort_senden", "a1", fuer="b")
+    alle = m.verteilen(p.z, [e for e in p.verlauf if e.seq > vor], "s1")
+    assert zahlen[0] in alle["a1"].weg and zahlen[1] not in alle["a1"].weg
+    assert not any(isinstance(w, int) for w in alle["b1"].weg)
+    assert m.fragennummer("s1", 1, "t2", 3) == 321788492
+
+
+def test_app_knows_the_subject_of_every_event():
+    dart = (CODE / "app/lib/mitteilung/mitteilung.dart").read_text()
+    tabelle = re.search(r"jeEreignis = \{(.*?)\};", dart, re.S)[1]
+    nummern = dict(re.findall(r"static const (\w+) = (\d+);", dart))
+    app = {a: int(nummern[t]) for a, t in re.findall(r"'(\w+)': (\w+),", tabelle)}
+    gesehen = {}
+    for verlauf in spiele():
+        z = zs.Zustand()
+        for e in verlauf:
+            z.anwenden(e)
+            for post in m.verteilen(z, [replace(e, aktion_id=None)]).values():
+                for thema in post.arten:
+                    if e.art != "ortungshandy_gewechselt":  # the app says nothing itself
+                        gesehen.setdefault(e.art, set()).add(m.THEMEN[thema])
+    assert all(len(t) == 1 and app[a] in t for a, t in gesehen.items())
+    assert set(app) == {a for a, f in m.FOLGEN.items() if f.art is not m.Folge.art}

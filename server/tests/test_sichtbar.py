@@ -49,6 +49,12 @@ FELDER_DER_SUCHER = {
 }
 
 
+@pytest.fixture(autouse=True)
+def ohne_marken(monkeypatch):
+    """Names of events are random (`mitteilungen.marke`); all the rest must be the same to the letter."""
+    monkeypatch.setattr("schnapp.live.strom.marke", lambda e: "")
+
+
 @cache
 def spiele():
     """Histories of random games in which every place can be recognised by its event."""
@@ -157,7 +163,7 @@ def test_every_event_for_every_role():
             # Rare in the random games, therefore asked for every event
             n = s.nachricht(strom.z, e, None)
             gesehen.add((e.art, "ohne_team"))
-            _pruefe(strom.z, e, "ohne_team", None, n and {"nr": 1, **n})
+            _pruefe(strom.z, e, "ohne_team", None, n and {"nr": 1, "marke": "", **n})
     fehlen = {(a, r) for a in zs.ereignisarten() for r in ROLLEN} - gesehen
     # Between two rounds nobody hides
     zwischen = {"spiel_angelegt", "team_angelegt", "naechstes_team", "spiel_gestartet", "runde_beendet"}
@@ -191,7 +197,7 @@ def _pruefe(z, e, r, team, n):
         assert n is not None, ort
     if n is None:
         return
-    assert set(n) == {"nr", "art", "zeit", "daten"}
+    assert set(n) == {"nr", "art", "zeit", "daten", "marke"}
     if r != "verstecker" and e.art in FELDER_DER_SUCHER:
         assert set(n["daten"]) <= FELDER_DER_SUCHER[e.art], ort
 

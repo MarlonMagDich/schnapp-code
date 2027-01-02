@@ -10,19 +10,19 @@ import 'package:schnapp/mitteilung/mitteilung.dart';
 import 'package:schnapp/mitteilung/mitteilungen.dart';
 
 /// Somebody tapped „Foto aufnehmen“ in a notification: the button of the open question opens the camera by
-/// itself, once. Forgotten if no such question turns up soon.
-class FotoWunsch extends Notifier<String?> {
+/// itself, once. The state is its number ([Thema.nummer]). Forgotten if that question does not turn up soon.
+class FotoWunsch extends Notifier<int?> {
   static const _geduld = Duration(seconds: 20);
   Timer? _ende;
 
   @override
-  String? build() {
+  int? build() {
     ref.onDispose(() => _ende?.cancel());
     return null;
   }
 
-  void wuenschen(String spiel) {
-    state = spiel;
+  void wuenschen(int frage) {
+    state = frage;
     _ende?.cancel();
     _ende = Timer(_geduld, erledigt);
   }
@@ -33,9 +33,7 @@ class FotoWunsch extends Notifier<String?> {
   }
 }
 
-final fotoWunschProvider = NotifierProvider<FotoWunsch, String?>(
-  FotoWunsch.new,
-);
+final fotoWunschProvider = NotifierProvider<FotoWunsch, int?>(FotoWunsch.new);
 
 /// Carries out what was tapped in a notification, as soon as the person is ready to play.
 class Antippen extends ConsumerStatefulWidget {
@@ -83,8 +81,8 @@ class _AntippenState extends ConsumerState<Antippen> {
     _wartet = null;
     // From a message: only an id may become part of a path
     if (!RegExp(r'^[\w-]+$').hasMatch(g.spiel)) return;
-    if (g.aktion == MitteilungsAktion.foto) {
-      ref.read(fotoWunschProvider.notifier).wuenschen(g.spiel);
+    if ((g.aktion, g.frage) case (MitteilungsAktion.foto, final frage?)) {
+      ref.read(fotoWunschProvider.notifier).wuenschen(frage);
     }
     final text = g.text?.trim() ?? '';
     if (g.aktion == MitteilungsAktion.chat && text.isNotEmpty) {
